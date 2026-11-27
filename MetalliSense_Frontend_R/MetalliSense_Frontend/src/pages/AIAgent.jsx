@@ -706,7 +706,7 @@ const AIAgent = () => {
                 >
                   <Sparkles className="w-5 h-5" />
                   <h3 className="text-lg font-semibold text-dark-900">
-                    Gemini AI Summary
+                    Model summary
                   </h3>
                   {audioUrl &&
                     (isPlaying ? (
@@ -715,7 +715,7 @@ const AIAgent = () => {
                       <Volume2 className="w-5 h-5 text-emerald-600" />
                     ))}
                   <Badge variant="success" className="ml-auto">
-                    Gemini Powered
+                    From your models
                   </Badge>
                 </div>
 

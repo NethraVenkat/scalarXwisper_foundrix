@@ -6,6 +6,7 @@ import { toSpokenText } from '../services/spokenText';
 import { playSpeechStream } from '../services/ttsStream';
 import { clarityText, voiceClarityEnabled } from '../services/voiceClarity';
 import {playApprovedTourAsset} from '../services/approvedTourAudio';
+import {synthesisSupported,speakBrowser,stopSpeaking} from '../services/browserSpeech';
 const listeners = new Set();
 const read = (key, fallback) => { try { return localStorage.getItem(key) || fallback; } catch { return fallback; } };
 let muted = read('metallisense.voice.muted', 'false') === 'true';
@@ -72,6 +73,20 @@ export function speakText(text, lang = 'ta', style = 'normal', timing = {}) {
           time_to_first_audio_ms:null,total_audio_ms:0,total_ms:performance.now()-queuedAt,queue_ms,
           path:controller.signal.aborted?'cancelled':'error',language:lang});
       } finally { releasePresentation?.();timing?.signal?.removeEventListener('abort',abort);cancelPlayback = undefined; speaking = false;playing=false; echoGuardUntil = Date.now()+400; }
+    }).catch(() => {});
+    return queue;
+  }
+  // Round 2: speak with the browser voice (no server TTS, no key).
+  if (synthesisSupported()) {
+    queue = queue.then(async () => {
+      if (muted || ticket !== generation || timing?.signal?.aborted || timing?.isCurrent?.()===false) return;
+      const controller = new AbortController();
+      cancelPlayback = () => { controller.abort(); stopSpeaking(); };
+      const abort = () => controller.abort(); timing?.signal?.addEventListener('abort', abort, { once: true });
+      try {
+        const { failed } = await speakBrowser(text, lang, { signal: controller.signal, onStart: () => { speaking = true; playing = true; timing?.onAudioStart?.(); } });
+        if (failed && !controller.signal.aborted && timing?.isCurrent?.() !== false) timing?.onUnavailable?.();
+      } finally { timing?.signal?.removeEventListener('abort', abort); cancelPlayback = undefined; speaking = false; playing = false; echoGuardUntil = Date.now() + 400; }
     }).catch(() => {});
     return queue;
   }

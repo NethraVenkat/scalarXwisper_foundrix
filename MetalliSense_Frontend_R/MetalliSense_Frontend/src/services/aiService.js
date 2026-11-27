@@ -18,7 +18,7 @@ export const analyzeIndividual = (data) =>
 // AI Agent Analysis
 export const analyzeAgent = (data) => api.post("/ai/agent/analyze", data);
 
-// AI Explanation Services (Google Gemini Integration)
+// AI explanation services (local explainer, no LLM)
 // Analyze reading with AI-powered explanation
 export const analyzeWithExplanation = (data) =>
   api.post("/ai/analyze-with-explanation", data);

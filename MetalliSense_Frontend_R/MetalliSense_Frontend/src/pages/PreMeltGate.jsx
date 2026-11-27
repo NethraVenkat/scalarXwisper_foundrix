@@ -25,7 +25,7 @@ const DECISION = {
 };
 const pct = (v) => `${Math.round(v * 100)}%`;
 
-// Spoken summary of a gate result for the ElevenLabs read-aloud button
+// Spoken summary of a gate result for the read-aloud button (built-in voice)
 function gateSpeech(heat, gate) {
   if (!gate) return "";
   const spell = (id) => String(id || "").split("").join(" ");

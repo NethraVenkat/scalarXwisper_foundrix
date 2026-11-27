@@ -4,7 +4,7 @@ import {useEffect,useState} from 'react';
 import {menuTalkProps} from './kuralMenuInteraction';
 import React,{Children} from 'react';
 import {Mic,X} from 'lucide-react';
-export const HANDSFREE_PRIVACY="Say 'Kural' after a pause. Audio goes to Gnani only when you start speaking.";
+export const HANDSFREE_PRIVACY="Say 'Kural' after a pause. Your browser's speech service hears audio only when you start speaking.";
 function Switch({label,checked,onClick,disabled=false,description,title}){
  return <button type="button" role="switch" className="kural-switch" aria-label={label} aria-checked={checked} aria-describedby={description} title={title||label} disabled={disabled} onClick={onClick}><span/></button>;
 }

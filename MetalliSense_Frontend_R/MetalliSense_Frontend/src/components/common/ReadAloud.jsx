@@ -43,7 +43,8 @@ export default function ReadAloud({ text, label = "Read aloud", className, varia
     const t = (typeof text === "function" ? text() : text || "").trim();
     if (!t) return;
     cleanup();
-    if (import.meta.env.VITE_MOCK_MODE === 'true') {
+    // Round 2: no server text-to-speech; always use the computer's built-in voice.
+    if (import.meta.env.VITE_SERVER_TTS !== 'true') {
       try { speakWithBrowser(t); } catch { setState('idle'); toast.error('Speech synthesis is unavailable in this browser'); }
       return;
     }

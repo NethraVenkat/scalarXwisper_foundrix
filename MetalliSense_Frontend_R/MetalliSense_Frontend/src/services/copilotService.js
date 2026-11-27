@@ -134,6 +134,8 @@ export const getVoiceStatus = () => copilotApi.get("/copilot/voice/status");
 // Bound the entire phrasing attempt, including mock transports that might hang.
 // A late result is discarded; the caller retains its existing template answer.
 export async function phraseGateFacts(facts, kind, lang, englishSource) {
+  // Round 2: Evon (Gnani) phrasing removed; callers keep their template wording.
+  if (import.meta.env.VITE_EVON_PHRASE !== 'true') throw new Error('Phrasing unavailable');
   const controller = new AbortController();
   let timer;
   try {
