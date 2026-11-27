@@ -10,14 +10,14 @@ import { getHeat, getLots, updateCharge, runGateCheck, startMelting, resetDemo }
 import { runFullAnalysis } from '../services/workflowService';
 import { predictMechanical } from '../services/mechanicalService';
 import { completeHeat } from '../services/salesService';
-import { getExplanation } from '../services/copilotService';
 import { microphoneSupported, startWavRecording, transcribeWithWispr, wisprStatus, speakBrowser, stopSpeaking } from '../services/browserSpeech';
 import { handleTurn, initialState, ELEMENTS } from '../heatSheet/heatFlow';
 import { say, elementName } from '../heatSheet/messages';
 import { whatsappLink, heatSheetCsv } from '../heatSheet/heatReport';
 import { SAMPLE_HEAT } from '../heatSheet/sampleHeat';
 
-const api = { getHeat, getLots, updateCharge, runGateCheck, startMelting, runFullAnalysis, predictMechanical, completeHeat, explain: getExplanation };
+const api = { getHeat, getLots, updateCharge, runGateCheck, startMelting, runFullAnalysis, predictMechanical, completeHeat };
+const MAX_TALK_MS = 20000; // one turn is a sentence or two; recording stops itself after this
 // Language modes: what the recogniser listens for, and which language Kural answers in.
 const MODES = {
   ta: { label: 'தமிழ்', listen: 'ta', reply: 'ta', sample: 'ta' },
@@ -69,29 +69,40 @@ export default function VoiceHeatSheet() {
     } finally { busyRef.current = false; setBusy(false); }
   }, [m.reply, speak]);
 
+  const stopRef = useRef(null);
+  const starting = useRef({ active: false, stopWanted: false });
   const startListening = useCallback(async () => {
-    if (busyRef.current || listening || !canListen) return;
+    if (busyRef.current || listening || starting.current.active || !canListen) return;
     stopSpeaking(); setInterim(''); setListening(true);
-    try { recording.current = await startWavRecording({ onLevel: setLevel }); }
-    catch { setListening(false); setReply('Microphone unavailable. Allow the microphone, or press Play sample heat.'); }
+    starting.current = { active: true, stopWanted: false };
+    try {
+      const rec = await startWavRecording({ onLevel: setLevel, maxMs: MAX_TALK_MS });
+      recording.current = rec;
+      rec.limit.then(() => { if (recording.current === rec) stopRef.current?.(); });
+      // Released before the microphone was ready: stop now instead of recording on.
+      if (starting.current.stopWanted) stopRef.current?.();
+    } catch { setListening(false); setReply('Microphone unavailable. Allow the microphone, or press Play sample heat.'); }
+    finally { starting.current.active = false; }
   }, [listening, canListen]);
 
   const stopAndRun = useCallback(async () => {
-    if (!listening) return;
-    setListening(false);
+    if (starting.current.active && !recording.current) { starting.current.stopWanted = true; return; }
     const rec = recording.current; recording.current = null;
+    setListening(false);
     if (!rec) return;
     const wav = await rec.stop();
     busyRef.current = true; setBusy(true); setInterim('Sending to Wispr…');
-    const result = await transcribeWithWispr(wav, m.listen);
+    const result = await transcribeWithWispr(wav, m.listen, `heat:${flowRef.current.step}`);
     busyRef.current = false; setBusy(false);
     if (!result.success) {
       if (result.error === 'key_not_set') { setWispr({ ready: false, message: 'Wispr key not set.' }); setReply('Wispr key not set. Press Play sample heat to run the same four turns.'); }
+      else if (result.error === 'audio_too_short') setReply('Too short. Hold the button the whole time you speak.');
       else setReply(`Speech service error (${result.error}). Try again, or press Play sample heat.`);
       setInterim(''); return;
     }
     await runTurn(result.text);
-  }, [listening, runTurn, m.listen]);
+  }, [runTurn, m.listen]);
+  stopRef.current = stopAndRun;
 
   useEffect(() => {
     const down = e => { if (e.code === 'Space' && !e.repeat && e.target === document.body) { e.preventDefault(); startListening(); } };
@@ -165,7 +176,7 @@ export default function VoiceHeatSheet() {
         <Card className="lg:col-span-2" title="Speak">
           <div className="p-6 flex flex-col items-center gap-4">
             <button
-              onPointerDown={startListening} onPointerUp={stopAndRun} onPointerLeave={() => listening && stopAndRun()}
+              onPointerDown={startListening} onPointerUp={stopAndRun} onPointerLeave={() => (recording.current || starting.current.active) && stopAndRun()}
               disabled={!canListen || busy} aria-label={listening ? 'Release to send' : 'Hold to talk'}
               className={`w-36 h-36 rounded-full flex items-center justify-center text-white shadow-lg transition select-none touch-none ${listening ? 'bg-red-500 scale-105 animate-pulse' : busy ? 'bg-metal-400' : 'bg-gradient-to-br from-emerald-500 to-emerald-700 hover:scale-105'} disabled:opacity-60`}>
               {canListen ? <Mic size={56} /> : <MicOff size={56} />}

@@ -45,9 +45,10 @@ export async function startWavRecording({ onLevel = () => {}, maxMs = 30000, cap
 }
 
 // Send a recorded WAV to Wispr through the Agent. Returns { text, success, error }.
-export async function transcribeWithWispr(file, language) {
+// `purpose` ("heat:chemistry" …) tells the Agent what the operator is expected to say.
+export async function transcribeWithWispr(file, language, purpose) {
   try {
-    const response = await transcribeAudio(file, language);
+    const response = await transcribeAudio(file, language, purpose ? { purpose } : {});
     return response.data;
   } catch (error) {
     return { text: '', success: false, error: error?.response ? `agent_http_${error.response.status}` : 'agent_unreachable' };

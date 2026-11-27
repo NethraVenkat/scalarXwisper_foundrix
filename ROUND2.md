@@ -7,20 +7,20 @@
 
 | Lines | File | Purpose |
 |---:|---|---|
-| 247 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/pages/VoiceHeatSheet.jsx` | Main screen: hold-to-talk, live heat card, sample heat, report |
-| 155 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatFlow.js` | Four spoken turns over the existing model endpoints, with safety rules |
-| 150 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/parseHeatSpeech.js` | Tamil / Tanglish / Hindi / English speech to heat-sheet fields |
-| 134 | `MetalliSense_Frontend_R/MetalliSense_Frontend/tests/round2-heat-sheet.test.js` | 16 tests: parser, flow, safety, report, WAV recording |
+| 258 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/pages/VoiceHeatSheet.jsx` | Main screen: hold-to-talk, live heat card, sample heat, report |
+| 189 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatFlow.js` | Four spoken turns over the existing model endpoints, with safety rules |
+| 170 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/parseHeatSpeech.js` | Tamil / Tanglish / Hindi / English speech to heat-sheet fields |
+| 188 | `MetalliSense_Frontend_R/MetalliSense_Frontend/tests/round2-heat-sheet.test.js` | 22 tests: parser, flow, safety, report, WAV recording |
 | 105 | `MetalliSense_Agent_R/MetalliSense_Agent/app/copilot/local_explainer.py` | "Why?" answers from model outputs (no LLM) |
-| 98 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/services/browserSpeech.js` | 16 kHz WAV recording, Wispr call via Agent, on-device voice |
-| 98 | `MetalliSense_Agent_R/MetalliSense_Agent/app/copilot/wispr_client.py` | Wispr Flow speech-to-text client |
-| 90 | `MetalliSense_Agent_R/MetalliSense_Agent/tests/test_round2_wispr_and_explainer.py` | 6 tests: key not set, request shape, no key leaks, 16 kHz only |
-| 76 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/messages.js` | Kural's replies in Tamil, Hindi and English |
+| 99 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/services/browserSpeech.js` | 16 kHz WAV recording, Wispr call via Agent, on-device voice |
+| 125 | `MetalliSense_Agent_R/MetalliSense_Agent/app/copilot/wispr_client.py` | Wispr Flow speech-to-text client (step context, one retry) |
+| 122 | `MetalliSense_Agent_R/MetalliSense_Agent/tests/test_round2_wispr_and_explainer.py` | 8 tests: key not set, request shape, no key leaks, 16 kHz only, retry, short taps |
+| 124 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/messages.js` | Kural's replies in Tamil, Hindi and English |
 | 40 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatReport.js` | WhatsApp report and Excel-ready heat sheet |
 | 8 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/sampleHeat.js` | Sample heat in four languages |
 | 28 + 49 | `docker-compose.yml`, four `Dockerfile`s, `nginx.conf` | One-command start |
 
-**Total: about 1,280 new lines**, plus edits to existing files (below).
+**Total: about 1,500 new lines**, plus edits to existing files (below).
 
 ## Changed files
 
@@ -31,11 +31,20 @@
   - `requirements.txt`: Groq, gTTS, Anthropic and Google GenAI removed
   - `check_keys.py`: Wispr only
 - **Frontend:**
-  - `App.jsx`: voice heat sheet is the main route
-  - `Sidebar.jsx`: focus mode with "Show full app"
+  - `App.jsx`: voice heat sheet added as an extra route; the Dashboard stays the start page
+  - `Sidebar.jsx`: "Voice Heat Sheet" item added (optional focus mode, off by default)
   - `useSpeak.js`, `ReadAloud.jsx`: built-in voice
   - Firebase removed
 - **Backend:** `emailService.js`, where email alerts are off unless `EMAIL_ALERTS_ENABLED=true`
+
+## Voice safety rules (heatFlow.js)
+
+- A HOLD heat is never started by voice; a WARN heat needs a spoken yes.
+- A reading outside physical limits (e.g. "carbon 34.2" for 3.42) is not stored; Kural asks for it again.
+- Every stored reading is read back aloud, so a misheard number is caught at once.
+- The tap is approved only after the operator has heard the plan, and never when the chemistry stays outside grade after the additions, or the mechanical model predicts the grade will fail.
+- Charge materials the heat has no lot for are reported, not silently dropped.
+- "Why?" is answered from the analysis already on screen, in the operator's language, with no network call.
 
 ## Removed
 
@@ -47,12 +56,12 @@
 
 ## Verified (27 Nov 2026)
 
-- **Agent:** 189 tests pass.
+- **Agent:** 191 tests pass.
 - **Frontend:**
-  - The 16 new tests pass.
-  - The full suite has 2,602 passing. The 13 failures need a real Chromium browser or a live backend, and fail identically on the untouched Round 1 code.
+  - The 22 Round 2 tests pass.
+  - The full suite has 2,615 passing. The remaining failures need a real Chromium browser or a live backend, and are the same set before and after the Round 2 changes.
   - The production build succeeds.
-- **End to end with no keys:** AI, Agent and backend running for real, with the four spoken turns sent as the sample heat in Tamil, Tanglish, Hindi and English. Every run ended with the heat tapped and the report built.
+- **End to end with no keys:** AI, Agent and backend running for real, with the four spoken turns sent as the sample heat in Tamil, Tanglish, Hindi and English. Every run ended with the heat tapped and the report built (3 runs per language). Misheard readings, high silicon and low carbon were also run against the real models: Kural asked again or refused the tap, as the safety rules say.
 - **Agent with no keys:**
   - health is OK
   - transcribe returns `key_not_set` without any network call

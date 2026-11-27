@@ -25,7 +25,7 @@ class VoiceService:
         else:
             audio = audio_file.read()
         try:
-            result = wispr_client.transcribe(audio, language)
+            result = wispr_client.transcribe(audio, language, purpose=purpose)
         except ValueError as exc:
             result = {"text": "", "language": language or "", "success": False, "error": str(exc)}
         self.last_error = result.get("error")

@@ -9,7 +9,7 @@ from app.copilot import wispr_client
 from app.copilot.local_explainer import LocalExplainer
 
 
-def wav(rate=16000, seconds=0.2):
+def wav(rate=16000, seconds=0.5):
     buf = io.BytesIO()
     with wave.open(buf, "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(rate)
@@ -26,12 +26,17 @@ class FakeResponse:
 
 
 class FakeSession:
+    """Answers with `response`, or with each item of a list in turn (an exception is raised)."""
     def __init__(self, response):
+        self.responses = list(response) if isinstance(response, list) else None
         self.response, self.calls = response, []
 
     def post(self, url, json, headers, timeout):
         self.calls.append({"url": url, "json": json, "headers": headers, "timeout": timeout})
-        return self.response
+        r = self.responses.pop(0) if self.responses is not None else self.response
+        if isinstance(r, Exception):
+            raise r
+        return r
 
 
 def test_without_key_reports_key_not_set_and_makes_no_call(monkeypatch):
@@ -88,3 +93,30 @@ def test_no_outside_api_packages_are_required():
     reqs = open("requirements.txt", encoding="utf-8").read().lower()
     for pkg in ("groq", "gtts", "anthropic", "google-genai", "openai", "elevenlabs"):
         assert pkg not in reqs
+
+
+def test_step_context_and_short_taps(monkeypatch):
+    monkeypatch.setenv("WISPR_API_KEY", "k")
+    session = FakeSession(FakeResponse(200, {"text": "carbon 3.42"}))
+    wispr_client.transcribe(wav(), "tanglish", session=session, purpose="heat:chemistry")
+    assert "spectrometer chemistry" in session.calls[0]["json"]["context"]["content_text"]
+    wispr_client.transcribe(wav(), "en", session=session, purpose="command")
+    assert "content_text" not in session.calls[1]["json"]["context"]
+    with pytest.raises(ValueError, match="audio_too_short"):
+        wispr_client.transcribe(wav(seconds=0.1), "en", session=session)
+    assert len(session.calls) == 2
+
+
+def test_retries_once_on_5xx_or_timeout_but_not_on_4xx(monkeypatch):
+    import requests
+    monkeypatch.setenv("WISPR_API_KEY", "k")
+    ok = FakeResponse(200, {"text": "aama"})
+    for first in (FakeResponse(503), requests.Timeout("slow")):
+        session = FakeSession([first, ok])
+        assert wispr_client.transcribe(wav(), "ta", session=session)["text"] == "aama"
+        assert len(session.calls) == 2
+    session = FakeSession([FakeResponse(400, {"detail": "No audio data provided!"}), ok])
+    assert wispr_client.transcribe(wav(), "ta", session=session)["error"] == "wispr_http_400"
+    assert len(session.calls) == 1
+    session = FakeSession([requests.ConnectionError("down"), requests.ConnectionError("down")])
+    assert wispr_client.transcribe(wav(), "ta", session=session)["error"] == "wispr_unreachable"

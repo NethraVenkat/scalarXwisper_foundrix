@@ -8,15 +8,17 @@ const TANGLISH = {
   poojyam: 0, zero: 0, onnu: 1, onru: 1, ondru: 1, rendu: 2, irandu: 2, moonu: 3, munu: 3, moondru: 3,
   naalu: 4, nalu: 4, naangu: 4, anju: 5, ainthu: 5, aaru: 6, ezhu: 7, elu: 7, ettu: 8, onbathu: 9, ombathu: 9,
   pathu: 10, nooru: 100, aayiram: 1000,
+  // "half tonne" = 500 kg
+  half: 0.5, arai: 0.5, அரை: 0.5, aadha: 0.5, आधा: 0.5,
 };
 const POINT = new Set(['point', 'பாயிண்ட்', 'பாயின்ட்', 'புள்ளி', 'दशमलव', 'पॉइंट', 'प्वाइंट', 'पॉईंट', 'dashamlav']);
 
 const ELEMENTS = {
-  C: ['carbon', 'கார்பன்', 'कार्बन', 'karban'],
+  C: ['carbon', 'கார்பன்', 'कार्बन', 'karban', 'c'],
   Si: ['silicon', 'சிலிக்கான்', 'சிலிகான்', 'सिलिकॉन', 'सिलिकन', 'silikon', 'si'],
   Mn: ['manganese', 'மாங்கனீஸ்', 'மாங்கனீசு', 'मैंगनीज़', 'मैंगनीज', 'manganis', 'mn'],
-  P: ['phosphorus', 'phosphorous', 'பாஸ்பரஸ்', 'फॉस्फोरस', 'फास्फोरस', 'fosforas'],
-  S: ['sulphur', 'sulfur', 'சல்பர்', 'கந்தகம்', 'सल्फर', 'salfar'],
+  P: ['phosphorus', 'phosphorous', 'பாஸ்பரஸ்', 'फॉस्फोरस', 'फास्फोरस', 'fosforas', 'p'],
+  S: ['sulphur', 'sulfur', 'சல்பர்', 'கந்தகம்', 'सल्फर', 'salfar', 's'],
 };
 const MATERIALS = {
   PIG_IRON: [['pig', 'iron'], ['pig'], ['பிக்', 'அயர்ன்'], ['பிக்'], ['पिग', 'आयरन'], ['पिग']],
@@ -37,7 +39,13 @@ const TONNE = new Set(['tonne', 'tonnes', 'ton', 'tons', 'டன்', 'टन'])
 const YES = new Set(['aama', 'aamaa', 'ama', 'ஆமா', 'ஆம்', 'ஆமாம்', 'sari', 'சரி', 'haan', 'han', 'हाँ', 'हां', 'yes', 'ok', 'okay', 'tap']);
 const NO = new Set(['illa', 'illai', 'இல்லை', 'இல்ல', 'nahi', 'nahin', 'नहीं', 'नही', 'no', 'cancel', 'வேண்டாம்', 'वेंडा']);
 const ASK_PHRASES = [['enna', 'add'], ['என்ன', 'ஆட்'], ['என்ன', 'சேர்க்க'], ['kya', 'add'], ['क्या', 'ऐड'], ['क्या', 'डालना'], ['what', 'should', 'i', 'add'], ['what', 'to', 'add'], ['correction'], ['additions'], ['tap', 'pannalama'], ['டேப்', 'பண்ணலாமா']];
-const WHY = new Set(['why', 'yen', 'yaen', 'ஏன்', 'kyun', 'kyon', 'क्यों']);
+const WHY = new Set(['why', 'yen', 'yaen', 'ஏன்', 'யேன்', 'kyun', 'kyon', 'क्यों']);
+// "add" plus any question word also asks for the correction ("what do I need to add?").
+const ADD = new Set(['add', 'ஆட்', 'ऐड', 'ऍड', 'डालना', 'डालें', 'சேர்க்க', 'சேர்க்கணும்']);
+const QUESTION = new Set(['what', 'which', 'how', 'enna', 'என்ன', 'evvalavu', 'எவ்வளவு', 'kya', 'क्या', 'kitna', 'कितना']);
+// A reading outside these limits (%) is a mishearing for every grade this app knows
+// (e.g. "carbon 34.2" for 3.42): it is not stored, and Kural asks for it again.
+export const PLAUSIBLE = { C: [0, 6], Si: [0, 6], Mn: [0, 3], P: [0, 0.5], S: [0, 0.5] };
 
 const isDigitWord = w => /^\d+(\.\d+)?$/.test(w);
 const wordValue = w => {
@@ -56,6 +64,7 @@ export function tokenize(text) {
     .replace(/(\d)\s*(kg|kilo|kilos)\b/g, '$1 kg')
     .replace(/\bh[- ]?(\d{3,5})\b/g, 'heat $1')
     .replace(/[^\p{L}\p{M}\p{N}.\s-]/gu, ' ')
+    .replace(/(^|[^\d])\.(\d)/g, '$10.$2')
     .replace(/(?<!\d)\.|\.(?!\d)/g, ' ')
     .split(/[\s-]+/).filter(Boolean);
 }
@@ -91,6 +100,12 @@ export function collapseNumbers(tokens) {
 function combine(words) {
   const vals = words.map(wordValue);
   if (vals.every(v => v < 10)) return Number(vals.join(''));
+  // Pairs, as heat numbers are said: "ten fifty one" = 1051.
+  if (!vals.some(v => v >= 100) && vals.filter(v => v >= 10).length > 1) {
+    const groups = [];
+    for (const v of vals) { if (v >= 10 || !groups.length) groups.push(v); else groups[groups.length - 1] += v; }
+    return Number(groups.map((g, i) => (i ? String(g).padStart(2, '0') : String(g))).join(''));
+  }
   let total = 0, group = 0;
   for (const v of vals) {
     if (v === 100) group = (group || 1) * 100;
@@ -108,7 +123,7 @@ const nextNumber = (tokens, from, maxGap = 3) => {
 
 export function parseHeatSpeech(text) {
   const tokens = collapseNumbers(tokenize(text));
-  const result = { text: String(text ?? ''), heatId: null, grade: null, charge: {}, composition: {}, intent: null };
+  const result = { text: String(text ?? ''), heatId: null, grade: null, charge: {}, composition: {}, rejected: {}, intent: null };
   const has = set => tokens.some(t => set.has(t));
 
   for (let i = 0; i < tokens.length; i++) {
@@ -119,8 +134,12 @@ export function parseHeatSpeech(text) {
     for (const [grade, seqs] of GRADES) if (!result.grade && seqs.some(s => matchAt(tokens, i, s))) result.grade = grade;
     for (const [el, names] of Object.entries(ELEMENTS)) {
       if (names.includes(tokens[i])) {
-        const n = nextNumber(tokens, i + 1, 2);
-        if (n && n.value < 100) result.composition[el] = n.value;
+        // Symbols ("c", "si") need the number right after them; names allow "carbon is 3.42".
+        const n = nextNumber(tokens, i + 1, tokens[i].length <= 2 ? 0 : 2);
+        if (!n) continue;
+        const [lo, hi] = PLAUSIBLE[el];
+        if (n.value >= lo && n.value <= hi) result.composition[el] = n.value;
+        else result.rejected[el] = n.value;
       }
     }
     for (const [mat, seqs] of Object.entries(MATERIALS)) {
@@ -136,13 +155,14 @@ export function parseHeatSpeech(text) {
     }
   }
 
-  const hasData = Object.keys(result.composition).length || Object.keys(result.charge).length || result.heatId;
-  const asks = ASK_PHRASES.some(seq => tokens.some((_, i) => matchAt(tokens, i, seq)));
-  if (has(NO) && Object.keys(result.composition).length) result.intent = 'correction';
+  const hasData = Object.keys(result.composition).length || Object.keys(result.rejected).length || Object.keys(result.charge).length || result.heatId;
+  const asks = ASK_PHRASES.some(seq => tokens.some((_, i) => matchAt(tokens, i, seq))) || (has(ADD) && has(QUESTION));
+  const reading = Object.keys(result.composition).length || Object.keys(result.rejected).length;
+  if (has(NO) && reading) result.intent = 'correction';
   else if (has(NO) && !hasData) result.intent = 'no';
   else if (has(WHY) && !hasData) result.intent = 'why';
   else if (asks && !hasData) result.intent = 'ask';
-  else if (Object.keys(result.composition).length) result.intent = 'chemistry';
+  else if (reading) result.intent = 'chemistry';
   else if (Object.keys(result.charge).length || result.heatId || result.grade) result.intent = 'charge';
   else if (has(YES)) result.intent = 'yes';
   else if (asks) result.intent = 'ask';

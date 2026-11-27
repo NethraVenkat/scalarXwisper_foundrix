@@ -22,6 +22,15 @@ describe('parseHeatSpeech', () => {
     expect(parseHeatSpeech('pig iron 1.2 tonne').charge).toEqual({ PIG_IRON: 1200 });
     expect(parseHeatSpeech('H-1052 status').heatId).toBe('H-1052');
   });
+  it('reads what Wispr actually writes', () => {
+    expect(parseHeatSpeech('heat ten fifty one, SG iron').heatId).toBe('H-1051');
+    expect(parseHeatSpeech('C 3.42 Si 2.1 Mn 0.35 P 0.04 S 0.01').composition).toEqual(READING);
+    expect(parseHeatSpeech('Carbon 3.42%, silicon 2.10, manganese .35').composition).toEqual({ C: 3.42, Si: 2.1, Mn: 0.35 });
+    expect(parseHeatSpeech('S G iron, pig iron 400').composition).toEqual({});
+    expect(parseHeatSpeech('returns half tonne').charge).toEqual({ RETURNS: 500 });
+    expect(parseHeatSpeech('What do I need to add?').intent).toBe('ask');
+    expect(parseHeatSpeech('carbon 34.2, silicon 21')).toMatchObject({ intent: 'chemistry', composition: {}, rejected: { C: 34.2, Si: 21 } });
+  });
   it('treats "no, silicon 2.4" as a correction and bare "illa" as no', () => {
     expect(parseHeatSpeech('Illa, silicon rendu point naalu')).toMatchObject({ intent: 'correction', composition: { Si: 2.4 } });
     expect(parseHeatSpeech('இல்லை').intent).toBe('no');
@@ -40,7 +49,7 @@ describe('heat maths', () => {
   });
 });
 
-function fakeApi(decision = 'GO') {
+function fakeApi(decision = 'GO', { quality = 'PASS', additions = { Si: 0.3 } } = {}) {
   const ok = data => ({ data: { status: 'success', data } });
   return {
     getHeat: vi.fn(async () => ok({ heatId: 'H-1051', grade: 'SG-IRON', status: 'PLANNED', charge: [{ lotId: 'PIG-0901', kg: 400 }, { lotId: 'RET-1043', kg: 500 }, { lotId: 'SCR-0912', kg: 100 }] })),
@@ -48,10 +57,9 @@ function fakeApi(decision = 'GO') {
     updateCharge: vi.fn(async () => ok({})),
     runGateCheck: vi.fn(async () => ok({ decision, warnings: ['Si could fall below minimum'], blocking: ['Copper 0.5% exceeds limit'], spec: { ranges: { C: [3.3, 3.9], Si: [2.2, 2.8], Mn: [0.1, 0.5], P: [0, 0.05], S: [0, 0.02] } }, prediction: { metalKg: 950 } })),
     startMelting: vi.fn(async () => ok({ status: 'MELTING' })),
-    runFullAnalysis: vi.fn(async () => ({ data: { steps: { anomalyDetection: { severity: 'MEDIUM', anomaly_score: 0.42 }, alloyRecommendation: { recommended_additions: { Si: 0.3 } }, rlOptimization: { candidates: [{ strategy: 'conservative', recommended_additions: { Si: 0.2 } }, { strategy: 'balanced', recommended_additions: { Si: 0.3 }, estimatedCost: { totalAdditionsCost: 900 } }] } } } })),
-    predictMechanical: vi.fn(async () => ok({ predicted_uts_mpa: 521.4, predicted_ys_mpa: 330, predicted_elongation_pct: 8.2, predicted_hardness_hb: 190, quality_result: 'PASS' })),
+    runFullAnalysis: vi.fn(async () => ({ data: { steps: { anomalyDetection: { severity: 'MEDIUM', anomaly_score: 0.42 }, alloyRecommendation: { recommended_additions: { Si: 0.3 } }, rlOptimization: { candidates: [{ strategy: 'conservative', recommended_additions: { Si: 0.2 } }, { strategy: 'balanced', recommended_additions: additions, estimatedCost: { totalAdditionsCost: 900 } }] } } } })),
+    predictMechanical: vi.fn(async () => ok({ predicted_uts_mpa: 521.4, predicted_ys_mpa: 330, predicted_elongation_pct: 8.2, predicted_hardness_hb: 190, quality_result: quality })),
     completeHeat: vi.fn(async () => ok({ heatId: 'H-1051', status: 'COMPLETED', tap: { approvedBy: 'Kural voice (operator)' } })),
-    explain: vi.fn(async () => { throw Object.assign(Error('503'), { response: { status: 503 } }); }),
   };
 }
 
@@ -83,13 +91,59 @@ describe('handleTurn: four spoken turns end to end', () => {
     out = await handleTurn(out.state, 'yes', api, 'en');
     expect(api.startMelting).toHaveBeenCalledWith('H-1051', { operator: 'Kural voice (operator)', acknowledgeWarnings: true });
   });
-  it('asks for missing elements and reports "Key not set" for why', async () => {
+  it('asks for missing elements, then reads the stored reading back', async () => {
     const api = fakeApi();
     let out = await handleTurn(initialState(), SAMPLE_HEAT.en[0], api, 'en');
     out = await handleTurn(out.state, 'carbon 3.4', api, 'en');
     expect(out.speech).toMatch(/silicon, manganese/);
-    out = await handleTurn(out.state, 'why', api, 'en');
-    expect(out.speech).toMatch(/Key not set/);
+    out = await handleTurn(out.state, 'silicon 2.1 manganese 0.35', api, 'en');
+    expect(out.speech).toMatch(/Reading saved: carbon 3\.4, silicon 2\.1, manganese 0\.35/);
+  });
+  it('answers why from the analysis, in the operator\'s language, with no network call', async () => {
+    const api = fakeApi(); let s = initialState();
+    expect((await handleTurn(s, 'why', api, 'en')).speech).toMatch(/spectrometer reading first/);
+    for (const line of SAMPLE_HEAT.ta.slice(0, 2)) s = (await handleTurn(s, line, api, 'ta')).state;
+    const calls = api.runFullAnalysis.mock.calls.length;
+    const why = await handleTurn(s, 'ஏன்?', api, 'ta');
+    expect(why.speech).toMatch(/அனாமலி மாடல்/);
+    expect(why.speech).toMatch(/சிலிக்கான் 2\.1 சதவீதம்/);
+    expect(why.speechLang).toBeUndefined();
+    expect(api.runFullAnalysis.mock.calls.length).toBe(calls);
+  });
+  it('rejects a misheard reading and asks for it again', async () => {
+    const api = fakeApi();
+    let out = await handleTurn(initialState(), SAMPLE_HEAT.en[0], api, 'en');
+    out = await handleTurn(out.state, 'carbon 34.2 silicon 2.1 manganese 0.35', api, 'en');
+    expect(out.speech).toMatch(/carbon 34\.2 cannot be right/);
+    expect(api.runFullAnalysis).not.toHaveBeenCalled();
+    out = await handleTurn(out.state, 'carbon 3.42', api, 'en');
+    expect(out.state.composition).toMatchObject({ C: 3.42, Si: 2.1, Mn: 0.35 });
+    expect(api.runFullAnalysis).toHaveBeenCalledTimes(1);
+  });
+  it('never approves a tap by voice when the chemistry stays outside grade', async () => {
+    const api = fakeApi('GO', { additions: {} });
+    let s = initialState();
+    for (const line of SAMPLE_HEAT.en.slice(0, 3)) s = (await handleTurn(s, line, api, 'en')).state;
+    expect(s.step).toBe('chemistry');
+    const out = await handleTurn(s, 'yes', api, 'en');
+    expect(api.completeHeat).not.toHaveBeenCalled();
+    expect(out.speech).toMatch(/Tap not approved/);
+  });
+  it('never approves a tap by voice when the predicted properties fail', async () => {
+    const api = fakeApi('GO', { quality: 'FAIL' });
+    let s = initialState(); let out;
+    for (const line of SAMPLE_HEAT.en) { out = await handleTurn(s, line, api, 'en'); s = out.state; }
+    expect(api.completeHeat).not.toHaveBeenCalled();
+    expect(s.step).not.toBe('done');
+  });
+  it('wants the question before the yes, and reports materials not in the charge', async () => {
+    const api = fakeApi(); let s = initialState(); let out;
+    out = await handleTurn(s, 'heat 1051, SG iron, DRI 50', api, 'en'); s = out.state;
+    expect(out.speech).toMatch(/DRI is not in this heat's charge/);
+    s = (await handleTurn(s, SAMPLE_HEAT.en[1], api, 'en')).state;
+    out = await handleTurn(s, 'yes', api, 'en');
+    expect(out.speech).toMatch(/First ask/);
+    expect(api.completeHeat).not.toHaveBeenCalled();
   });
   it('speaks Tamil and Hindi replies', async () => {
     expect((await handleTurn(initialState(), SAMPLE_HEAT.ta[0], fakeApi(), 'ta')).speech).toMatch(/உருக்க/);
