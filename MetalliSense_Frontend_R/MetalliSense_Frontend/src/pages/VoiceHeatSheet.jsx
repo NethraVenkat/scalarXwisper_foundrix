@@ -2,7 +2,7 @@
 // Uses the existing models and endpoints. Speech-to-text: Wispr Flow only (key on the server).
 // Replies: the computer's built-in voice. Without a Wispr key the sample heat still runs.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Play, RotateCcw, Send, Download, Volume2, VolumeX, HelpCircle } from 'lucide-react';
+import { Mic, MicOff, Play, RotateCcw, Volume2, VolumeX, HelpCircle } from 'lucide-react';
 import Card from '../components/common/Card';
 import Badge from '../components/common/Badge';
 import Button from '../components/common/Button';
@@ -11,8 +11,9 @@ import { runFullAnalysis } from '../services/workflowService';
 import { predictMechanical } from '../services/mechanicalService';
 import { completeHeat } from '../services/salesService';
 import { microphoneSupported, startWavRecording, transcribeWithWispr, wisprStatus, speakBrowser, stopSpeaking, replyVoiceStatus, onVoicesChanged } from '../services/browserSpeech';
-import { handleTurn, initialState, ELEMENTS } from '../heatSheet/heatFlow';
-import { say, elementName } from '../heatSheet/messages';
+import { handleTurn, initialState } from '../heatSheet/heatFlow';
+import { say } from '../heatSheet/messages';
+import { StepTracker, MicButton, Conversation, GateStrip, ChargeList, ChemistryPanel, PlanPanel, TapPanel } from '../heatSheet/HeatSheetPanels';
 import { whatsappLink, heatSheetCsv } from '../heatSheet/heatReport';
 import { SAMPLE_HEAT } from '../heatSheet/sampleHeat';
 
@@ -26,10 +27,10 @@ const MODES = {
   en: { label: 'English', listen: 'en', reply: 'en', sample: 'en' },
 };
 const STEPS = [
-  { id: 'charge', label: '1 · Charge', hint: 'Pre-melt risk' },
-  { id: 'chemistry', label: '2 · Reading', hint: 'Anomaly check' },
-  { id: 'advice', label: '3 · Correction', hint: 'Alloy + RL + properties' },
-  { id: 'confirm', label: '4 · Tap', hint: 'Spoken yes' },
+  { id: 'charge', label: 'Charge', hint: 'Pre-melt risk + gate' },
+  { id: 'chemistry', label: 'Reading', hint: 'Anomaly model' },
+  { id: 'advice', label: 'Correction', hint: 'Alloy + RL + properties' },
+  { id: 'confirm', label: 'Tap', hint: 'Spoken yes + report' },
 ];
 const stepIndex = step => ({ charge: 0, confirmStart: 0, chemistry: 1, advice: 2, confirm: 3, done: 4 }[step] ?? 0);
 const decisionVariant = { GO: 'success', WARN: 'warning', HOLD: 'error' };
@@ -41,8 +42,9 @@ export default function VoiceHeatSheet() {
   const [flow, setFlow] = useState(initialState);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const [interim, setInterim] = useState('');
-  const [reply, setReply] = useState('');
+  const [turns, setTurns] = useState([]);
   const [muted, setMuted] = useState(false);
   const [phone, setPhone] = useState('');
   const [level, setLevel] = useState(0);
@@ -55,7 +57,8 @@ export default function VoiceHeatSheet() {
   const canListen = microphoneSupported() && wispr.ready;
 
   useEffect(() => { try { localStorage.setItem('metallisense.heatsheet.mode', mode); } catch { /* optional */ } }, [mode]);
-  useEffect(() => { setReply(say('welcome', m.reply)); }, [m.reply]);
+  // Before the first spoken turn, the greeting follows the chosen language.
+  useEffect(() => { setTurns(t => (t.some(x => x.who === 'you') ? t : [{ who: 'kural', text: say('welcome', m.reply) }])); }, [m.reply]);
   useEffect(() => { wisprStatus().then(setWispr); }, []);
   useEffect(() => {
     const check = () => setVoice(replyVoiceStatus(m.reply));
@@ -64,11 +67,14 @@ export default function VoiceHeatSheet() {
   }, [m.reply]);
   useEffect(() => () => { recording.current?.cancel(); stopSpeaking(); }, []);
 
-  const speak = useCallback(async (text, lang = m.reply) => { setReply(text); if (!muted) await speakBrowser(text, lang); }, [muted, m.reply]);
+  const note = useCallback(text => setTurns(t => [...t, { who: 'kural', text }]), []);
+  const speak = useCallback(async (text, lang = m.reply) => { note(text); if (!muted) await speakBrowser(text, lang); }, [muted, m.reply, note]);
 
   const runTurn = useCallback(async transcript => {
+    setInterim('');
     if (!transcript?.trim()) { await speak(say('notHeard', m.reply)); return; }
-    busyRef.current = true; setBusy(true); setInterim(transcript);
+    busyRef.current = true; setBusy(true);
+    setTurns(t => [...t, { who: 'you', text: transcript }]);
     try {
       const out = await handleTurn(flowRef.current, transcript, api, m.reply);
       flowRef.current = out.state; setFlow(out.state);
@@ -80,7 +86,7 @@ export default function VoiceHeatSheet() {
   const starting = useRef({ active: false, stopWanted: false });
   const startListening = useCallback(async () => {
     if (busyRef.current || listening || starting.current.active || !canListen) return;
-    stopSpeaking(); setInterim(''); setListening(true);
+    stopSpeaking(); setInterim('Listening…'); setListening(true);
     starting.current = { active: true, stopWanted: false };
     try {
       const rec = await startWavRecording({ onLevel: setLevel, maxMs: MAX_TALK_MS });
@@ -88,7 +94,7 @@ export default function VoiceHeatSheet() {
       rec.limit.then(() => { if (recording.current === rec) stopRef.current?.(); });
       // Released before the microphone was ready: stop now instead of recording on.
       if (starting.current.stopWanted) stopRef.current?.();
-    } catch { setListening(false); setReply('Microphone unavailable. Allow the microphone, or press Play sample heat.'); }
+    } catch { setListening(false); setInterim(''); note('Microphone unavailable. Allow the microphone, or press Play sample heat.'); }
     finally { starting.current.active = false; }
   }, [listening, canListen]);
 
@@ -102,9 +108,9 @@ export default function VoiceHeatSheet() {
     const result = await transcribeWithWispr(wav, m.listen, `heat:${flowRef.current.step}`);
     busyRef.current = false; setBusy(false);
     if (!result.success) {
-      if (result.error === 'key_not_set') { setWispr({ ready: false, message: 'Wispr key not set.' }); setReply('Wispr key not set. Press Play sample heat to run the same four turns.'); }
-      else if (result.error === 'audio_too_short') setReply('Too short. Hold the button the whole time you speak.');
-      else setReply(`Speech service error (${result.error}). Try again, or press Play sample heat.`);
+      if (result.error === 'key_not_set') { setWispr({ ready: false, message: 'Wispr key not set.' }); note('Wispr key not set. Press Play sample heat to run the same four turns.'); }
+      else if (result.error === 'audio_too_short') note('Too short. Hold the button the whole time you speak.');
+      else note(`Speech service error (${result.error}). Try again, or press Play sample heat.`);
       setInterim(''); return;
     }
     await runTurn(result.text);
@@ -118,19 +124,24 @@ export default function VoiceHeatSheet() {
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
   }, [startListening, stopAndRun]);
 
-  const playSample = async () => {
-    for (const line of SAMPLE_HEAT[m.sample]) {
-      if (flowRef.current.step === 'done') break;
-      await runTurn(line);
-      await new Promise(r => setTimeout(r, 600));
-    }
-  };
-
   const newHeat = async () => {
     recording.current?.cancel(); recording.current = null; setListening(false); stopSpeaking();
     try { await resetDemo(); } catch { /* backend offline: state still resets */ }
     const fresh = initialState(); flowRef.current = fresh; setFlow(fresh); setInterim('');
-    setReply(say('welcome', m.reply));
+    setTurns([{ who: 'kural', text: say('welcome', m.reply) }]);
+  };
+
+  // The same four turns as text, through the same flow and models. Starts a fresh heat if one is finished.
+  const playSample = async () => {
+    setPlaying(true);
+    try {
+      if (flowRef.current.step !== 'charge' || flowRef.current.heatId) await newHeat();
+      for (const line of SAMPLE_HEAT[m.sample]) {
+        if (flowRef.current.step === 'done') break;
+        await runTurn(line);
+        await new Promise(r => setTimeout(r, 700));
+      }
+    } finally { setPlaying(false); }
   };
 
   const downloadSheet = () => {
@@ -139,128 +150,78 @@ export default function VoiceHeatSheet() {
     a.href = url; a.download = `heat-sheet-${flow.heatId || 'draft'}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const comp = flow.composition; const ranges = flow.gate?.spec?.ranges || {};
   const current = stepIndex(flow.step);
-  const lowHigh = el => flow.outOfRange.low.includes(el) ? 'low' : flow.outOfRange.high.includes(el) ? 'high' : null;
+  const working = busy || playing;
+  const status = listening ? 'Listening… release to send' : busy ? 'Kural is checking…' : canListen ? 'Hold to talk · or hold Space' : 'Wispr key not set: press Play sample heat';
 
   return (
-    <div className="max-w-6xl mx-auto space-y-5" data-testid="voice-heat-sheet">
+    <div className="max-w-7xl mx-auto space-y-5" data-testid="voice-heat-sheet">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-metal-900">Voice heat sheet</h1>
-          <p className="text-sm text-metal-600">Say the heat. Kural checks it with the pre-melt, anomaly, alloy, strategy and mechanical models, and answers out loud.</p>
-        </div>
-        <div className="flex items-center gap-2" role="group" aria-label="Language">
-          {Object.entries(MODES).map(([id, mm]) => (
-            <button key={id} onClick={() => setMode(id)} aria-pressed={mode === id}
-              className={`px-3 py-1.5 rounded-lg text-sm font-semibold border transition ${mode === id ? 'bg-emerald-600 text-white border-emerald-600' : 'bg-white text-metal-700 border-metal-300 hover:bg-emerald-50'}`}>{mm.label}</button>
-          ))}
-          <button onClick={() => { setMuted(v => !v); stopSpeaking(); }} aria-label={muted ? 'Unmute Kural' : 'Mute Kural'} className="p-2 rounded-lg border border-metal-300 bg-white text-metal-700">
+        <p className="max-w-2xl text-sm text-metal-600">Say the heat. Kural checks it with the pre-melt, anomaly, alloy, strategy and mechanical models, and answers out loud.</p>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex rounded-xl border border-metal-200 bg-white p-1 shadow-sm" role="group" aria-label="Language">
+            {Object.entries(MODES).map(([id, mm]) => (
+              <button key={id} onClick={() => setMode(id)} aria-pressed={mode === id} disabled={working || listening}
+                className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${mode === id ? 'bg-gradient-metal text-white shadow-metal' : 'text-metal-700 hover:bg-primary-50'} disabled:cursor-not-allowed`}>{mm.label}</button>
+            ))}
+          </div>
+          <button onClick={() => { setMuted(v => !v); stopSpeaking(); }} aria-label={muted ? 'Unmute Kural' : 'Mute Kural'} className="rounded-xl border border-metal-200 bg-white p-2.5 text-metal-700 shadow-sm hover:bg-primary-50">
             {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
           </button>
         </div>
       </div>
 
       {!wispr.ready && (
-        <div className="rounded-lg border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800" role="status">
+        <div className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800" role="status">
           <strong>Wispr key not set.</strong> Speaking needs a Wispr Flow API key on the server (WISPR_API_KEY in .env). "Play sample heat" runs the same four turns without it.
         </div>
       )}
       {voice.known && !voice.available && (
-        <div className="rounded-lg border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800" role="status">
+        <div className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800" role="status">
           <strong>No {VOICE_NAME[m.reply]} voice on this computer.</strong> Kural's replies are shown on screen. To hear them, add the voice: Windows Settings → Time &amp; language → Speech → Add voices → {VOICE_NAME[m.reply]}, then restart the browser.
         </div>
       )}
       {wispr.ready && !microphoneSupported() && (
-        <div className="rounded-lg border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">This browser cannot record audio. "Play sample heat" still works.</div>
+        <div className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">This browser cannot record audio. "Play sample heat" still works.</div>
       )}
 
-      <ol className="grid grid-cols-2 md:grid-cols-4 gap-2" aria-label="Heat steps">
-        {STEPS.map((st, i) => (
-          <li key={st.id} className={`rounded-lg border px-3 py-2 ${i < current ? 'border-emerald-300 bg-emerald-50' : i === current ? 'border-emerald-500 bg-white shadow-metal' : 'border-metal-200 bg-white opacity-70'}`}>
-            <div className="text-sm font-bold text-metal-900">{st.label}</div>
-            <div className="text-xs text-metal-500">{st.hint}</div>
-          </li>
-        ))}
-      </ol>
+      <StepTracker steps={STEPS} current={current} />
 
-      <div className="grid lg:grid-cols-5 gap-5">
+      <div className="grid gap-5 lg:grid-cols-5">
         <Card className="lg:col-span-2" title="Speak">
-          <div className="p-6 flex flex-col items-center gap-4">
-            <button
-              onPointerDown={startListening} onPointerUp={stopAndRun} onPointerLeave={() => (recording.current || starting.current.active) && stopAndRun()}
-              disabled={!canListen || busy} aria-label={listening ? 'Release to send' : 'Hold to talk'}
-              className={`w-36 h-36 rounded-full flex items-center justify-center text-white shadow-lg transition select-none touch-none ${listening ? 'bg-red-500 scale-105 animate-pulse' : busy ? 'bg-metal-400' : 'bg-gradient-to-br from-emerald-500 to-emerald-700 hover:scale-105'} disabled:opacity-60`}>
-              {canListen ? <Mic size={56} /> : <MicOff size={56} />}
-            </button>
-            <div className="w-36 h-1.5 rounded-full bg-metal-200 overflow-hidden" aria-hidden="true"><div className="h-full bg-emerald-500 transition-all" style={{ width: `${Math.round(level * 100)}%` }} /></div>
-            <div className="text-sm font-semibold text-metal-700">{listening ? 'Listening… release to send' : busy ? 'Working…' : canListen ? 'Hold to talk (or hold Space)' : 'Wispr key not set: use Play sample heat'}</div>
-            <div className="w-full min-h-[3rem] rounded-lg bg-metal-50 border border-metal-200 px-3 py-2 text-sm text-metal-800" aria-live="polite">
-              <span className="text-xs text-metal-500 block">Heard</span>{interim || '—'}
-            </div>
-            <div className="w-full rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-sm text-emerald-900" aria-live="polite">
-              <span className="text-xs text-emerald-700 block">Kural</span>{reply}
-            </div>
+          <div className="flex flex-col items-center gap-3">
+            <MicButton listening={listening} busy={busy} canListen={canListen} level={level}
+              onDown={startListening} onUp={stopAndRun} onLeave={() => (recording.current || starting.current.active) && stopAndRun()}
+              icon={canListen ? <Mic size={56} /> : <MicOff size={56} />} />
+            <div className="text-sm font-semibold text-metal-700" aria-live="polite">{status}</div>
             <div className="flex flex-wrap justify-center gap-2">
-              <Button size="sm" variant="secondary" onClick={playSample} disabled={busy || listening}><Play size={16} className="mr-1" />Play sample heat</Button>
-              <Button size="sm" variant="outline" onClick={() => runTurn('why')} disabled={busy || !flow.analysis}><HelpCircle size={16} className="mr-1" />Why?</Button>
-              <Button size="sm" variant="outline" onClick={newHeat} disabled={busy}><RotateCcw size={16} className="mr-1" />New demo heat</Button>
+              <Button size="sm" variant="secondary" onClick={playSample} disabled={working || listening}><Play size={16} className="mr-1" />{playing ? 'Playing…' : 'Play sample heat'}</Button>
+              <Button size="sm" variant="outline" onClick={() => runTurn('why')} disabled={working || !flow.analysis}><HelpCircle size={16} className="mr-1" />Why?</Button>
+              <Button size="sm" variant="outline" onClick={newHeat} disabled={working}><RotateCcw size={16} className="mr-1" />New heat</Button>
             </div>
+            <Conversation turns={turns} pending={interim} />
           </div>
         </Card>
 
-        <Card className="lg:col-span-3" title={`Heat sheet${flow.heatId ? ` · ${flow.heatId}` : ''}`}
+        <Card className="lg:col-span-3" title={flow.heatId ? `Heat ${flow.heatId} · ${flow.grade}` : 'Heat sheet'}
           actions={flow.gate && <Badge variant={decisionVariant[flow.gate.decision] || 'default'}>{flow.gate.decision}</Badge>}>
-          <div className="p-5 space-y-4 text-sm">
+          <div className="space-y-5">
+            <GateStrip gate={flow.gate} />
             <section>
-              <h4 className="text-xs font-bold uppercase text-metal-500 mb-1">Charge</h4>
-              {flow.heat ? (
-                <div className="grid sm:grid-cols-2 gap-1">
-                  <div>Grade: <strong>{flow.grade}</strong></div>
-                  {(flow.heat.charge || []).map(l => <div key={l.lotId} className="font-mono">{l.lotId}: {l.kg} kg</div>)}
-                </div>
-              ) : <p className="text-metal-500">Waiting for: heat number, grade and charge.</p>}
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-metal-500">1 · Charge</h4>
+              {flow.heat ? <ChargeList heat={flow.heat} lots={flow.lots} /> : <p className="text-sm text-metal-500">Say the heat number, grade and charge: "Heat 1051, SG iron, pig iron 400, returns 500, steel scrap 100."</p>}
             </section>
             <section>
-              <h4 className="text-xs font-bold uppercase text-metal-500 mb-1">Spectrometer reading (%)</h4>
-              <div className="grid grid-cols-5 gap-2">
-                {ELEMENTS.map(el => {
-                  const flag = lowHigh(el);
-                  return (
-                    <div key={el} className={`rounded-lg border px-2 py-2 text-center ${flag ? 'border-yellow-400 bg-yellow-50' : 'border-metal-200 bg-white'}`}>
-                      <div className="text-xs text-metal-500">{elementName(el, m.reply)}</div>
-                      <div className="text-lg font-bold font-mono text-metal-900">{comp[el] ?? '—'}</div>
-                      <div className="text-[11px] text-metal-500">{Array.isArray(ranges[el]) ? `${ranges[el][0]}–${ranges[el][1]}` : ''}{flag && <span className="ml-1 font-semibold text-yellow-700">{flag}</span>}</div>
-                    </div>
-                  );
-                })}
-              </div>
-              {flow.analysis?.steps?.anomalyDetection && (
-                <p className="mt-2 text-metal-600">Deviation: <Badge variant={flow.analysis.steps.anomalyDetection.severity === 'HIGH' ? 'error' : flow.analysis.steps.anomalyDetection.severity === 'MEDIUM' ? 'warning' : 'success'}>{flow.analysis.steps.anomalyDetection.severity}</Badge> score {Number(flow.analysis.steps.anomalyDetection.anomaly_score || 0).toFixed(3)}</p>
-              )}
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-metal-500">2 · Spectrometer reading (%)</h4>
+              <ChemistryPanel flow={flow} lang={m.reply} />
             </section>
             <section>
-              <h4 className="text-xs font-bold uppercase text-metal-500 mb-1">Correction and predicted properties</h4>
-              {flow.plan ? (
-                <div className="space-y-1">
-                  <div>Strategy: <strong className="capitalize">{flow.plan.strategy}</strong></div>
-                  {flow.plan.lines.length ? flow.plan.lines.map(l => <div key={l.element}>Add <strong>{l.kg} kg {l.alloy}</strong> (+{l.pct}% {l.element})</div>) : <div>No additions needed</div>}
-                  {flow.mech && <div className="pt-1">UTS <strong>{Math.round(flow.mech.predicted_uts_mpa)}</strong> MPa · YS <strong>{Math.round(flow.mech.predicted_ys_mpa)}</strong> MPa · Elongation <strong>{Number(flow.mech.predicted_elongation_pct).toFixed(1)}</strong>% · <Badge variant={flow.mech.quality_result === 'PASS' ? 'success' : 'error'}>{flow.mech.quality_result}</Badge></div>}
-                </div>
-              ) : <p className="text-metal-500">After the reading, ask: "Enna add pannanum?"</p>}
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-metal-500">3 · Correction and predicted properties</h4>
+              <PlanPanel plan={flow.plan} mech={flow.mech} />
             </section>
-            <section className="border-t border-metal-200 pt-3">
-              <h4 className="text-xs font-bold uppercase text-metal-500 mb-2">Tap and report</h4>
-              {flow.step === 'done' ? (
-                <div className="space-y-2">
-                  <div className="text-emerald-700 font-semibold">Tap approved by voice and saved.</div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="Supervisor WhatsApp (optional)" className="border border-metal-300 rounded-lg px-2 py-1.5 text-sm w-56" aria-label="Supervisor WhatsApp number" />
-                    <a href={whatsappLink(flow, phone)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-sm font-semibold"><Send size={16} className="mr-1" />Send on WhatsApp</a>
-                    <Button size="sm" variant="outline" onClick={downloadSheet}><Download size={16} className="mr-1" />Heat sheet (Excel)</Button>
-                  </div>
-                </div>
-              ) : <p className="text-metal-500">Say "aama" after the correction to approve the tap.</p>}
+            <section className="border-t border-metal-200 pt-4">
+              <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-metal-500">4 · Tap and report</h4>
+              <TapPanel flow={flow} phone={phone} setPhone={setPhone} whatsappHref={whatsappLink(flow, phone)} onDownload={downloadSheet} />
             </section>
           </div>
         </Card>

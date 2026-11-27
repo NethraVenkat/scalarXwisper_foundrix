@@ -7,9 +7,11 @@
 
 | Lines | File | Purpose |
 |---:|---|---|
-| 258 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/pages/VoiceHeatSheet.jsx` | Main screen: hold-to-talk, live heat card, sample heat, report |
-| 189 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatFlow.js` | Four spoken turns over the existing model endpoints, with safety rules |
+| 231 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/pages/VoiceHeatSheet.jsx` | Main screen: hold-to-talk, conversation, sample heat |
+| 191 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatFlow.js` | Four spoken turns over the existing model endpoints, with safety rules |
 | 170 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/parseHeatSpeech.js` | Tamil / Tanglish / Hindi / English speech to heat-sheet fields |
+| 229 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/HeatSheetPanels.jsx` | Step tracker, conversation, gate strip, charge bars, chemistry gauges, plan and tap panels |
+| 49 | `MetalliSense_Frontend_R/MetalliSense_Frontend/tests/round2-heat-sheet-ui.test.jsx` | 6 tests: every panel renders a real heat |
 | 188 | `MetalliSense_Frontend_R/MetalliSense_Frontend/tests/round2-heat-sheet.test.js` | 23 tests: parser, flow, safety, report, WAV recording, reply voices |
 | 105 | `MetalliSense_Agent_R/MetalliSense_Agent/app/copilot/local_explainer.py` | "Why?" answers from model outputs (no LLM) |
 | 99 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/services/browserSpeech.js` | 16 kHz WAV recording, Wispr call via Agent, on-device voice |
@@ -20,7 +22,7 @@
 | 8 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/sampleHeat.js` | Sample heat in four languages |
 | 28 + 49 | `docker-compose.yml`, four `Dockerfile`s, `nginx.conf` | One-command start |
 
-**Total: about 1,500 new lines**, plus edits to existing files (below).
+**Total: about 1,800 new lines**, plus edits to existing files (below).
 
 ## Changed files
 
@@ -59,7 +61,7 @@
 
 - **Agent:** 191 tests pass.
 - **Frontend:**
-  - The 23 Round 2 tests pass.
+  - The 29 Round 2 tests pass (flow and UI).
   - The full suite has 2,615 passing. The remaining failures need a real Chromium browser or a live backend, and are the same set before and after the Round 2 changes.
   - The production build succeeds.
 - **End to end with no keys:** AI, Agent and backend running for real, with the four spoken turns sent as the sample heat in Tamil, Tanglish, Hindi and English. Every run ended with the heat tapped and the report built (3 runs per language). Misheard readings, high silicon and low carbon were also run against the real models: Kural asked again or refused the tap, as the safety rules say.

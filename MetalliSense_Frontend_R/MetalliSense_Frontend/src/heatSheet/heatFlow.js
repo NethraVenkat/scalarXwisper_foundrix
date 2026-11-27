@@ -20,7 +20,7 @@ const unwrap = r => r?.data?.data ?? r?.data ?? r;
 const round = (v, d = 2) => Math.round(Number(v) * 10 ** d) / 10 ** d;
 
 export const initialState = () => ({
-  step: 'charge', heatId: null, grade: null, heat: null, gate: null, composition: {},
+  step: 'charge', heatId: null, grade: null, heat: null, lots: {}, gate: null, composition: {},
   analysis: null, outOfRange: { low: [], high: [] }, plan: null, mech: null, tap: null, log: [],
 });
 
@@ -105,7 +105,9 @@ export async function handleTurn(state, transcript, api, lang = 'en') {
       if (newCharge || (parsed.grade && parsed.grade !== heat.grade)) await api.updateCharge(heatId, { charge: newCharge || heat.charge, ...(parsed.grade ? { grade: parsed.grade } : {}) });
       const note = missing.length ? ` ${say('notInCharge', lang, joinList(missing.map(mt => materialName(mt, lang)), lang))}` : '';
       const gate = unwrap(await api.runGateCheck(heatId, OPERATOR));
-      const next = { ...s, heatId, grade: parsed.grade || heat.grade, heat, gate, step: 'charge' };
+      const lotInfo = Object.fromEntries((lots || []).map(l => [l.lotId, { type: l.materialType, alloy: l.alloyName, supplier: l.supplier }]));
+      const charged = newCharge ? { ...heat, charge: newCharge } : heat;
+      const next = { ...s, heatId, grade: parsed.grade || heat.grade, heat: charged, lots: lotInfo, gate, step: 'charge' };
       const num = heatId.replace('H-', '');
       const noted = out => ({ ...out, speech: out.speech + note });
       if (gate.decision === 'GO') {
