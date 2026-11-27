@@ -10,7 +10,7 @@ import { getHeat, getLots, updateCharge, runGateCheck, startMelting, resetDemo }
 import { runFullAnalysis } from '../services/workflowService';
 import { predictMechanical } from '../services/mechanicalService';
 import { completeHeat } from '../services/salesService';
-import { microphoneSupported, startWavRecording, transcribeWithWispr, wisprStatus, speakBrowser, stopSpeaking } from '../services/browserSpeech';
+import { microphoneSupported, startWavRecording, transcribeWithWispr, wisprStatus, speakBrowser, stopSpeaking, replyVoiceStatus, onVoicesChanged } from '../services/browserSpeech';
 import { handleTurn, initialState, ELEMENTS } from '../heatSheet/heatFlow';
 import { say, elementName } from '../heatSheet/messages';
 import { whatsappLink, heatSheetCsv } from '../heatSheet/heatReport';
@@ -33,6 +33,7 @@ const STEPS = [
 ];
 const stepIndex = step => ({ charge: 0, confirmStart: 0, chemistry: 1, advice: 2, confirm: 3, done: 4 }[step] ?? 0);
 const decisionVariant = { GO: 'success', WARN: 'warning', HOLD: 'error' };
+const VOICE_NAME = { ta: 'Tamil (India)', hi: 'Hindi (India)', en: 'English (India)' };
 const readMode = () => { try { return localStorage.getItem('metallisense.heatsheet.mode') || 'tanglish'; } catch { return 'tanglish'; } };
 
 export default function VoiceHeatSheet() {
@@ -46,6 +47,7 @@ export default function VoiceHeatSheet() {
   const [phone, setPhone] = useState('');
   const [level, setLevel] = useState(0);
   const [wispr, setWispr] = useState({ ready: true, message: null });
+  const [voice, setVoice] = useState({ known: false, available: true });
   const recording = useRef(null);
   const flowRef = useRef(flow); flowRef.current = flow;
   const busyRef = useRef(false);
@@ -55,6 +57,11 @@ export default function VoiceHeatSheet() {
   useEffect(() => { try { localStorage.setItem('metallisense.heatsheet.mode', mode); } catch { /* optional */ } }, [mode]);
   useEffect(() => { setReply(say('welcome', m.reply)); }, [m.reply]);
   useEffect(() => { wisprStatus().then(setWispr); }, []);
+  useEffect(() => {
+    const check = () => setVoice(replyVoiceStatus(m.reply));
+    check();
+    return onVoicesChanged(check);
+  }, [m.reply]);
   useEffect(() => () => { recording.current?.cancel(); stopSpeaking(); }, []);
 
   const speak = useCallback(async (text, lang = m.reply) => { setReply(text); if (!muted) await speakBrowser(text, lang); }, [muted, m.reply]);
@@ -157,6 +164,11 @@ export default function VoiceHeatSheet() {
       {!wispr.ready && (
         <div className="rounded-lg border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800" role="status">
           <strong>Wispr key not set.</strong> Speaking needs a Wispr Flow API key on the server (WISPR_API_KEY in .env). "Play sample heat" runs the same four turns without it.
+        </div>
+      )}
+      {voice.known && !voice.available && (
+        <div className="rounded-lg border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800" role="status">
+          <strong>No {VOICE_NAME[m.reply]} voice on this computer.</strong> Kural's replies are shown on screen. To hear them, add the voice: Windows Settings → Time &amp; language → Speech → Add voices → {VOICE_NAME[m.reply]}, then restart the browser.
         </div>
       )}
       {wispr.ready && !microphoneSupported() && (

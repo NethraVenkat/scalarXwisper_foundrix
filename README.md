@@ -28,15 +28,18 @@ Open **http://localhost:5173**. The full MetalliSense app opens on the Dashboard
 | Turn | The operator says | Model that runs | Kural answers |
 |---|---|---|---|
 | 1 Charge | "Heat 1051, SG iron. Pig iron 400, returns 500, steel scrap 100." | Pre-melt risk model + gate engine | "All pre-melt checks passed. GO. Melting started." |
-| 2 Reading | "Carbon 3.42, silicon 2.1, manganese 0.35, phosphorus 0.04, sulphur 0.01." | Anomaly model | "Reading saved. Deviation HIGH. Chemistry is within grade." |
+| 2 Reading | "Carbon 3.42, silicon 2.1, manganese 0.35, phosphorus 0.04, sulphur 0.01." | Anomaly model | "Reading saved: carbon 3.42, silicon 2.1, manganese 0.35… Deviation HIGH. Chemistry is within grade." |
 | 3 Correction | "Enna add pannanum?" (What should I add?) | Alloy model + RL strategy optimizer + mechanical-property models | "Balanced plan: add 1 kilo recarburiser, 3 kilo FeSi 75, 4 kilo FeMn. Predicted UTS about 490 MPa, within grade. Approve the tap?" |
 | 4 Tap | "Aama." (Yes) | Tap approval + audit | Heat saved, WhatsApp heat report, Excel heat sheet |
 
 The answers above are real outputs for the sample heat. Predicted UTS varies a little from run to run.
 
-- **Safety:** a HOLD heat can never be started by voice, a WARN heat needs a spoken "yes", and the tap needs a spoken "yes".
+- **Safety:**
+  - A HOLD heat can never be started by voice; a WARN heat needs a spoken "yes".
+  - Every reading is read back aloud; an impossible value ("carbon 34.2") is not saved, and Kural asks again.
+  - The tap needs a spoken "yes" after the plan, and voice never approves it when the chemistry stays outside grade or the predicted properties fail.
 - **Corrections by voice:** "Illa, silicon rendu point naalu" ("No, silicon 2.4").
-- **"Why?"** is explained from the grade specification and the models' own outputs, with no chat LLM.
+- **"Why?"** is explained from the models' own outputs and the grade ranges, in the operator's language, with no chat LLM.
 
 ## How it works
 
@@ -78,7 +81,7 @@ cd MetalliSense_Frontend_R/MetalliSense_Frontend && npm ci && npx vitest run --c
 ## Honest limits
 
 - **Wispr quality:** Tamil, Tanglish and Hindi quality on Wispr has not yet been measured on real foundry audio. Every value is shown on screen and read back before anything is saved.
-- **Voice availability:** Tamil and Hindi reply voices depend on the voices installed on the computer. Without one, the browser uses its default voice.
+- **Voice availability:** Tamil and Hindi replies use voices installed on the computer. Without one, the screen says so and the reply is shown as text. On Windows: Settings → Time & language → Speech → Add voices.
 - **Synthetic data:** model outputs are estimates for decision support. Do not connect this prototype to a live furnace.
 
 **Team:** Nethra Venkat and Manish Raghul S J, Sri Eshwar College of Engineering, Coimbatore.

@@ -180,6 +180,24 @@ describe('speech: Wispr only, recorded as 16 kHz WAV', () => {
     expect(stop).toHaveBeenCalled();
     expect(Math.max(...levels)).toBeGreaterThan(0);
   });
+  it('never reads Tamil text with an English voice, and reports the missing voice', async () => {
+    const spoken = [];
+    const voices = [{ lang: 'en-US', localService: true, name: 'David' }];
+    vi.stubGlobal('SpeechSynthesisUtterance', function U(text) { this.text = text; });
+    vi.stubGlobal('speechSynthesis', { getVoices: () => voices, speak: u => { spoken.push(u); u.onend?.(); }, cancel() {}, addEventListener() {}, removeEventListener() {} });
+    try {
+      const { speakBrowser, replyVoiceStatus } = await import('../src/services/browserSpeech');
+      expect(replyVoiceStatus('ta')).toEqual({ known: true, available: false });
+      expect(await speakBrowser('ஹீட் 1051', 'ta')).toEqual({ failed: true, noVoice: true });
+      expect(spoken).toHaveLength(0);
+      expect(await speakBrowser('Heat 1051', 'en')).toEqual({ failed: false });
+      expect(spoken[0].voice.name).toBe('David');
+      voices.push({ lang: 'ta-IN', localService: true, name: 'Valluvar' });
+      expect(replyVoiceStatus('ta').available).toBe(true);
+      await speakBrowser('ஹீட் 1051', 'ta');
+      expect(spoken[1].voice.name).toBe('Valluvar');
+    } finally { vi.unstubAllGlobals(); }
+  });
   it('the Wispr key never appears in frontend code', async () => {
     const fs = await import('node:fs');
     const src = fs.readFileSync(new URL('../src/services/browserSpeech.js', import.meta.url), 'utf8');

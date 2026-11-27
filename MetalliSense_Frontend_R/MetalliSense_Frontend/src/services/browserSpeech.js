@@ -65,10 +65,29 @@ export async function wisprStatus() {
   }
 }
 
+// On-device voice for the language, or null. An English voice is never used for Tamil
+// or Hindi text: it reads the script as silence or noise, so the reply is shown instead.
 function pickVoice(locale) {
   const voices = globalThis.speechSynthesis?.getVoices?.() || [];
-  const match = v => v.lang === locale || v.lang?.startsWith(locale.slice(0, 2));
-  return voices.find(v => match(v) && v.localService) || voices.find(v => v.localService && v.lang?.startsWith('en')) || null;
+  const match = v => v.lang === locale || v.lang?.replace('_', '-').startsWith(locale.slice(0, 2));
+  const own = voices.find(v => match(v) && v.localService);
+  if (own || !locale.startsWith('en')) return own || null;
+  return voices.find(v => v.localService && v.lang?.startsWith('en')) || null;
+}
+
+// { known, available } for the reply language. Browsers load voices late, so `known`
+// stays false until the list arrives; call again on 'voiceschanged'.
+export function replyVoiceStatus(lang) {
+  if (!synthesisSupported()) return { known: true, available: false };
+  const voices = globalThis.speechSynthesis.getVoices?.() || [];
+  if (!voices.length) return { known: false, available: true };
+  return { known: true, available: !!pickVoice(speechLocale(lang)) };
+}
+export function onVoicesChanged(callback) {
+  const synth = globalThis.speechSynthesis;
+  if (!synth?.addEventListener) return () => {};
+  synth.addEventListener('voiceschanged', callback);
+  return () => synth.removeEventListener('voiceschanged', callback);
 }
 
 export function speakBrowser(text, lang = 'ta', { signal, onStart, rate = 1 } = {}) {
@@ -78,6 +97,7 @@ export function speakBrowser(text, lang = 'ta', { signal, onStart, rate = 1 } = 
     const utter = new globalThis.SpeechSynthesisUtterance(text);
     utter.lang = speechLocale(lang);
     const voice = pickVoice(utter.lang);
+    if (!voice && (synth.getVoices?.() || []).length && !utter.lang.startsWith('en')) { resolve({ failed: true, noVoice: true }); return; }
     if (voice) utter.voice = voice;
     utter.rate = rate;
     let done = false;

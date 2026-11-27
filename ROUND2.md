@@ -10,7 +10,7 @@
 | 258 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/pages/VoiceHeatSheet.jsx` | Main screen: hold-to-talk, live heat card, sample heat, report |
 | 189 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatFlow.js` | Four spoken turns over the existing model endpoints, with safety rules |
 | 170 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/parseHeatSpeech.js` | Tamil / Tanglish / Hindi / English speech to heat-sheet fields |
-| 188 | `MetalliSense_Frontend_R/MetalliSense_Frontend/tests/round2-heat-sheet.test.js` | 22 tests: parser, flow, safety, report, WAV recording |
+| 188 | `MetalliSense_Frontend_R/MetalliSense_Frontend/tests/round2-heat-sheet.test.js` | 23 tests: parser, flow, safety, report, WAV recording, reply voices |
 | 105 | `MetalliSense_Agent_R/MetalliSense_Agent/app/copilot/local_explainer.py` | "Why?" answers from model outputs (no LLM) |
 | 99 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/services/browserSpeech.js` | 16 kHz WAV recording, Wispr call via Agent, on-device voice |
 | 125 | `MetalliSense_Agent_R/MetalliSense_Agent/app/copilot/wispr_client.py` | Wispr Flow speech-to-text client (step context, one retry) |
@@ -45,6 +45,7 @@
 - The tap is approved only after the operator has heard the plan, and never when the chemistry stays outside grade after the additions, or the mechanical model predicts the grade will fail.
 - Charge materials the heat has no lot for are reported, not silently dropped.
 - "Why?" is answered from the analysis already on screen, in the operator's language, with no network call.
+- Tamil or Hindi text is never read with an English voice; if the computer has no voice for the language, the screen says so and the reply is shown as text.
 
 ## Removed
 
@@ -58,7 +59,7 @@
 
 - **Agent:** 191 tests pass.
 - **Frontend:**
-  - The 22 Round 2 tests pass.
+  - The 23 Round 2 tests pass.
   - The full suite has 2,615 passing. The remaining failures need a real Chromium browser or a live backend, and are the same set before and after the Round 2 changes.
   - The production build succeeds.
 - **End to end with no keys:** AI, Agent and backend running for real, with the four spoken turns sent as the sample heat in Tamil, Tanglish, Hindi and English. Every run ended with the heat tapped and the report built (3 runs per language). Misheard readings, high silicon and low carbon were also run against the real models: Kural asked again or refused the tap, as the safety rules say.
