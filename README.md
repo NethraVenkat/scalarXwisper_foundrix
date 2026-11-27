@@ -16,7 +16,7 @@ cd scalar-io
 docker compose up --build
 ```
 
-Open **http://localhost:5173**. The main screen is the voice heat sheet.
+Open **http://localhost:5173**. The full MetalliSense app opens on the Dashboard; the new **Voice Heat Sheet** is in the sidebar (or go to http://localhost:5173/voice-heat-sheet).
 
 - **No keys are needed to start.** All ML models are local files in this repo.
 - **Speaking needs a Wispr Flow API key, the only outside API this app uses.** Create a file named `.env` next to `docker-compose.yml` containing `WISPR_API_KEY=your_key`. It is ignored by git; never commit it. Without a key, the screen shows "Wispr key not set".
@@ -60,7 +60,7 @@ Browser                                    docker compose
 
 - **Only one outside API: Wispr Flow.** Groq, Gemini, Claude, ElevenLabs, gTTS, Gnani, Firebase and email alerts were removed or switched off for this round.
 - **Spoken replies:** the computer's built-in voices, preferring voices that run on the device.
-- **The full app:** the other 20 MetalliSense pages are still there, behind **Show full app** in the sidebar.
+- **The full app:** all 21 MetalliSense pages are still there, and the Voice Heat Sheet is added as one more page in the sidebar.
 
 ## What is new in Round 2
 
