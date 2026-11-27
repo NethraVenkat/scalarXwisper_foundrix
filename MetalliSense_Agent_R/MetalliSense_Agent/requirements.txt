@@ -39,16 +39,7 @@ python-dotenv==1.0.0
 
 # Optional: Enhanced logging (compatible with Python 3.11)
 colorlog==6.8.2
-# Explainable AI - Groq LLM Integration
-groq==0.11.0
 
 # Voice Services
-gTTS==2.5.1
 
-# Anthropic Claude (optional alternative to Groq for reasoning — see copilot/claude_explainer.py)
-anthropic
-
-# Google Gemini (optional alternative to Groq/Claude for reasoning — see copilot/gemini_explainer.py)
-google-genai
 requests==2.31.0
-websockets==14.2

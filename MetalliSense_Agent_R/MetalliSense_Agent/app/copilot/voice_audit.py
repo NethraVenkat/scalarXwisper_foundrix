@@ -23,7 +23,7 @@ def safe(value):
     if isinstance(value,dict):return {k:safe(v) for k,v in value.items() if not re.search('code|token|secret|password|audio',k,re.I)}
     if isinstance(value,list):return [safe(v) for v in value[:50]]
     if isinstance(value,str):
-        value=re.sub(r'(?i)\b(?:passcode|password|secret|api[-_ ]?key|gnani[-_ ]?key|token)\s*(?:[:=]|is)\s*\S+|\bBearer\s+\S+',MASK,value)
+        value=re.sub(r'(?i)\b(?:passcode|password|secret|api[-_ ]?key|token)\s*(?:[:=]|is)\s*\S+|\bBearer\s+\S+',MASK,value)
         return re.sub(r'(?<![A-Za-z0-9])\d{6}(?![A-Za-z0-9])',MASK,value)[:1000]
     return value if value is None or isinstance(value,(int,float,bool)) else None
 class AuditDamage(ValueError):

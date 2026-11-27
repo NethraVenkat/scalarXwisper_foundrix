@@ -31,7 +31,10 @@ const OWNER_EMAIL = process.env.OWNER_EMAIL;
 const EMAIL_TRIGGER_SEVERITIES = new Set(['MEDIUM', 'HIGH', 'moderate', 'severe']);
 
 function isConfigured() {
-  return Boolean(GMAIL_USER && GMAIL_APP_PASSWORD && OWNER_EMAIL);
+  // Round 2: outside services are off. Wispr is the only outside API this build uses,
+  // so email alerts stay disabled even if Gmail settings are present.
+  if (process.env.EMAIL_ALERTS_ENABLED !== 'true') return false;
+  return !!(process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD && process.env.OWNER_EMAIL);
 }
 
 function shouldTriggerEmail(severity) {

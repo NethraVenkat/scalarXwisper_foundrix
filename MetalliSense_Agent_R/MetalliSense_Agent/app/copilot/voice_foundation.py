@@ -151,17 +151,5 @@ def log_interaction(content,sid,purpose,no_store=False,page='/'):
 
 
 def private_transcription(content,language):
-    """Passcodes stay in memory, never in temp/audio logs or shared error summaries."""
-    import io,wave
-    from .gnani_client import get_gnani_client
-    try:
-        if len(content)>1_920_044:raise ValueError()
-        with wave.open(io.BytesIO(content)) as w:
-            if not 0<w.getnframes()<=960000 or (w.getnchannels(),w.getsampwidth(),w.getframerate(),w.getcomptype())!=(1,2,16000,'NONE') or len(w.readframes(w.getnframes()))!=w.getnframes()*2:raise ValueError()
-    except Exception:raise HTTPException(422,'Private capture requires complete PCM WAV') from None
-    client=get_gnani_client()
-    try:
-        result=client.transcribe(content,language,max_attempts=1,output_format='codemix',purpose='private')
-        return {k:v for k,v in result.items() if k in ['text','language','success','detected_language_code']}
-    except Exception:raise HTTPException(502,'Private transcription unavailable') from None
-    finally:client.last_error=None
+    """Server-side private capture was Gnani-only and is removed in Round 2."""
+    raise HTTPException(503,'Private transcription unavailable: speech runs in the browser')

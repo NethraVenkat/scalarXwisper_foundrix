@@ -1,0 +1,28 @@
+# MetalliSense Kural: one command starts everything.
+#   docker compose up --build
+# Then open http://localhost:5173 in Chrome or Edge (needed for browser speech).
+# No API keys are required to start. The only outside API is Wispr Flow
+# (speech-to-text). To speak, put WISPR_API_KEY=... in a .env file next to this
+# file (never commit it). Without it the app shows "Wispr key not set" and the
+# "Play sample heat" button runs the same flow.
+services:
+  ai:
+    build: ./MetalliSense_AI_R/MetalliSense_AI
+    ports: ["8000:8000"]
+  agent:
+    build: ./MetalliSense_Agent_R/MetalliSense_Agent
+    ports: ["8001:8001"]
+    environment:
+      WISPR_API_KEY: ${WISPR_API_KEY:-}
+  backend:
+    build: ./MetalliSense_Backend_Simple
+    ports: ["3000:3000"]
+    environment:
+      AI_SERVICE_URL: http://ai:8000
+      AI_API_URL: http://ai:8000
+      AGENT_SERVICE_URL: http://agent:8001
+    depends_on: [ai, agent]
+  frontend:
+    build: ./MetalliSense_Frontend_R/MetalliSense_Frontend
+    ports: ["5173:80"]
+    depends_on: [backend]

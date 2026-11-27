@@ -13,7 +13,6 @@ from dotenv import load_dotenv
 _ENV_PATH = Path(__file__).parent.parent / ".env"
 _env_loaded = load_dotenv(dotenv_path=_ENV_PATH)
 print(f"[config] .env path: {_ENV_PATH} (exists: {_ENV_PATH.exists()}, loaded: {_env_loaded})")
-print(f"[config] COPILOT_PROVIDER = {os.getenv('COPILOT_PROVIDER', '(not set — defaults to groq)')}")
 
 # Base directories
 BASE_DIR = Path(__file__).parent
@@ -57,11 +56,8 @@ API_VERSION = "1.0.0"
 # Safety constraints
 MAX_ADDITION_PERCENTAGE = 5.0  # Maximum 5% addition of any element
 MIN_CONFIDENCE_THRESHOLD = 0.5  # Minimum confidence to provide recommendations
-# Groq API Configuration (for Explainable AI Copilot)
-GROQ_API_KEY = os.getenv("GROQ_API_KEY", "")  # Set via environment variable
-GROQ_MODEL = "llama-3.3-70b-versatile"  # Groq's reasoning model
-GROQ_TEMPERATURE = 0.3  # Low temperature for consistent technical explanations
-GROQ_MAX_TOKENS = 2000  # Maximum tokens for response
+# Speech-to-text: Wispr Flow only (WISPR_API_KEY, optional). No other outside API.
+WISPR_API_KEY = os.getenv("WISPR_API_KEY", "")
 
 # Voice Service Configuration
 TTS_LANGUAGE = "en"  # Default language for text-to-speech

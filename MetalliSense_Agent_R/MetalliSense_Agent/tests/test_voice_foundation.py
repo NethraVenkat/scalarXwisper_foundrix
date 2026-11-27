@@ -3,7 +3,7 @@ from datetime import date,timedelta
 from pathlib import Path
 import sys
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 sys.path.insert(0,str(Path(__file__).parents[1]/'app'))
 from copilot import voice_auth as auth
@@ -199,18 +199,10 @@ def test_transcript_source_alias_values_are_the_existing_browser_grammar():
             for alias in aliases.split('|'):assert NUMBERS[alias]==i
 
 
-def test_private_transcription_uses_memory_and_clears_provider_error(monkeypatch):
+def test_private_transcription_is_unavailable_without_server_speech():
     from copilot.voice_foundation import private_transcription
-    from copilot import gnani_client
-    secret=''.join(str(secrets.randbelow(10)) for _ in range(6))
-    class Client:
-        last_error=secret
-        def transcribe(self,content,language,max_attempts,output_format,purpose):
-            assert content==wav() and max_attempts==1 and output_format=='codemix' and purpose=='private'
-            return {'success':True,'text':secret,'language':'ta','error':secret}
-    client=Client();monkeypatch.setattr(gnani_client,'get_gnani_client',lambda:client)
-    result=private_transcription(wav(),'ta');assert result['text']==secret;assert 'error' not in result;assert client.last_error is None
-    assert not AUDIO.folder(today()).exists()
+    with pytest.raises(HTTPException) as err: private_transcription(wav(),'ta')
+    assert err.value.status_code==503
 
 
 def test_audit_preserves_audio_link_and_backend_ids_while_masking_transcript():

@@ -36,8 +36,8 @@ from agents.agent_manager import get_agent_manager
 
 # Copilot imports
 from copilot import get_copilot, get_voice_service
-from copilot.gnani_stream import proxy_stream, stream_status
-from copilot.evon_phrase import phrase as phrase_gate_facts, phrase_status
+# Round 2: Gnani (Prisma/Timbre/Evon) removed. Speech runs in the browser.
+SERVER_SPEECH_REMOVED = {'code': 'server_speech_removed', 'message': 'Not available in this build: speech-to-text uses Wispr only; replies use the browser built-in voice.'}
 from copilot.schemas import (
     ExplainAnalysisRequest,
     ExplainAnalysisResponse,
@@ -96,7 +96,7 @@ def initialize_models():
     """Initialize AI models on startup.
 
     Each subsystem is initialized independently so that one failure
-    (e.g. a missing GROQ_API_KEY) does not prevent the others from
+    (e.g. a missing WISPR_API_KEY) does not prevent the others from
     loading, and so the real cause of each failure is visible in the
     logs instead of being swallowed by a single catch-all except.
     """
@@ -129,7 +129,7 @@ def initialize_models():
         print("✓ Copilot initialized")
     except Exception as e:
         print(f"✗ Copilot failed to load: {e}")
-        print("  Check that GROQ_API_KEY is set in the environment (.env)")
+        print("  Local explainer failed to start")
         ok = False
 
     print("Initializing Voice Service...")
@@ -138,7 +138,7 @@ def initialize_models():
         print("✓ Voice Service initialized")
     except Exception as e:
         print(f"✗ Voice Service failed to load: {e}")
-        print("  Check GROQ_API_KEY / ELEVENLABS_API_KEY in the .env file")
+        print("  Set WISPR_API_KEY to enable speech-to-text (optional)")
         ok = False
 
     print("Initializing Closed-Loop RL Optimization Engine...")
@@ -558,7 +558,7 @@ async def vector_memory_recall(request: dict):
 
 
 # ============================================================================
-# COPILOT ENDPOINTS (Explainable AI with Groq LLM)
+# COPILOT ENDPOINTS (explanations from the app's own models, no LLM)
 # ============================================================================
 
 @app.post("/copilot/explain", response_model=ExplainAnalysisResponse, tags=["Copilot"])
@@ -567,7 +567,7 @@ async def explain_analysis(request: ExplainAnalysisRequest, include_voice: bool 
     🤖 EXPLAINABLE AI - Get human explanation for ML predictions
     
     Takes composition and grade, runs full agent analysis, and generates
-    human-readable explanation using Groq LLM.
+    human-readable explanation from the grade specification and model outputs (no LLM).
     
     This endpoint:
     ✅ Runs anomaly detection
@@ -600,7 +600,7 @@ async def explain_analysis(request: ExplainAnalysisRequest, include_voice: bool 
     if copilot is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Explainable AI Copilot not initialized"
+            detail="Explainer not initialized"
         )
     
     if agent_manager is None:
@@ -671,7 +671,7 @@ async def chat_with_copilot(request: ChatRequest):
     if copilot is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Explainable AI Copilot not initialized"
+            detail="Explainer not initialized"
         )
     
     try:
@@ -700,7 +700,7 @@ async def clear_chat_history():
     if copilot is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Explainable AI Copilot not initialized"
+            detail="Explainer not initialized"
         )
     
     try:
@@ -715,15 +715,8 @@ async def clear_chat_history():
 
 @app.post('/copilot/voice/wake-check',tags=['Voice'])
 async def wake_check_audio(audio: UploadFile = File(...), page: str = Form('/'), x_voice_session: str = Header('')):
-    from copilot.wake_check import checker,enabled
-    try:
-        if not enabled():raise HTTPException(404,detail={'code':'wake_disabled'})
-        content=await audio.read(50001)
-        if len(content)>50000:raise HTTPException(413,detail={'code':'wake_audio_size'})
-        from copilot.voice_foundation import log_interaction
-        await asyncio.to_thread(log_interaction,content,x_voice_session,'wake',False,page)
-        return await checker.check(content)
-    finally:await audio.close()
+    await audio.close()
+    raise HTTPException(404,detail={'code':'wake_disabled', **SERVER_SPEECH_REMOVED})
 
 
 @app.post("/copilot/voice/transcribe", response_model=TranscriptionResponse, tags=["Voice"])
@@ -732,7 +725,7 @@ async def transcribe_audio(audio: UploadFile = File(...), language: Optional[str
     🎤 SPEECH-TO-TEXT - Convert voice input to text
     
     Upload audio file and get transcribed text.
-    Uses Groq Whisper large-v3 model for high accuracy.
+    Uses Wispr Flow (16 kHz WAV). Without WISPR_API_KEY it answers success=false, error="key_not_set".
     
     Supported formats: WAV, MP3, M4A, OGG, FLAC
     
@@ -752,7 +745,7 @@ async def transcribe_audio(audio: UploadFile = File(...), language: Optional[str
     }
     ```
     """
-    from copilot.gnani_client import _env_bool
+    from copilot.env_flags import env_bool as _env_bool
     from copilot.voice_auth import AUTH as voice_auth
     private_capture=no_store or x_voice_no_store.lower()=='true' or purpose=='passcode' or voice_auth.sensitive(x_voice_session)
     if private_capture:
@@ -801,104 +794,27 @@ async def transcribe_audio(audio: UploadFile = File(...), language: Optional[str
 
 @app.post('/copilot/voice/transliterate',tags=['Voice'])
 async def transliterate_audio(audio: UploadFile = File(...)):
-    from copilot.transliteration import transliteration_enabled,transliterate_display
-    if not transliteration_enabled():
-        raise HTTPException(status_code=404,detail={'code':'transliterate_disabled'})
-    text=await transliterate_display(voice_service,await audio.read())
-    return {'transcript_latin':text} if text else {'unavailable':True}
+    await audio.close()
+    raise HTTPException(status_code=404,detail={'code':'transliterate_disabled', **SERVER_SPEECH_REMOVED})
 
 
 @app.post("/copilot/voice/synthesize", tags=["Voice"])
 async def synthesize_speech(request: TTSRequest):
-    """
-    🔊 TEXT-TO-SPEECH - Convert text to voice
-    
-    Convert text to speech audio (MP3 format).
-    Uses Google Text-to-Speech (gTTS) for natural voice output.
-    
-    Request:
-    ```json
-    {
-        "text": "Manganese addition of 0.15% is recommended to improve tensile strength.",
-        "language": "en",
-        "slow": false
-    }
-    ```
-    
-    Returns: MP3 audio file
-    
-    Supported languages: en, es, fr, de, it, pt, ru, ja, ko, zh, hi, ar
-    
-    Example usage in browser:
-    ```javascript
-    const response = await fetch('/copilot/voice/synthesize', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({text: "Hello", language: "en"})
-    });
-    const blob = await response.blob();
-    const audio = new Audio(URL.createObjectURL(blob));
-    audio.play();
-    ```
-    """
-    if voice_service is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Voice Service not initialized"
-        )
-    
-    try:
-        audio_bytes = await asyncio.to_thread(voice_service.text_to_speech,
-            text=request.text,
-            language=request.language,
-            slow=request.slow,
-            style=request.style
-        )
-        
-        if not audio_bytes:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=f"No audio produced by TTS provider (last error: {voice_service.last_error or 'n/a'})"
-            )
-        media_type = voice_service.last_media_type or "audio/mpeg"
-        extension = "wav" if media_type == "audio/wav" else "mp3"
-        return Response(
-            content=audio_bytes,
-            media_type=media_type,
-            headers={
-                "Content-Disposition": f"inline; filename=speech.{extension}",
-                "X-TTS-Provider": voice_service.last_provider_used or "unknown",
-                "X-TTS-Source": (voice_service.gnani.last_tts_source or "unknown")
-                    if (voice_service.last_provider_used or "").startswith('gnani:') else 'unknown',
-            }
-        )
-    except HTTPException:
-        raise
-    except Exception as e:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Speech synthesis error: {str(e)}"
-        )
+    """Server text-to-speech is removed: replies are spoken by the browser's built-in voice."""
+    raise HTTPException(status_code=404, detail={'code': 'server_tts_removed', **SERVER_SPEECH_REMOVED})
 
 
 @app.post('/copilot/voice/speak-stream', tags=['Voice'])
 async def speak_stream(request: TTSRequest):
-    from copilot.gnani_client import _env_bool
-    from copilot.gnani_tts_stream import speak_events
-    if not _env_bool('GNANI_TTS_STREAM'):
-        raise HTTPException(status_code=404, detail={'code':'stream_disabled'})
-    if voice_service is None:
-        raise HTTPException(status_code=503, detail={'code':'tts_unavailable'})
-    return StreamingResponse(speak_events(voice_service,request.text,request.language,request.style),
-        media_type='text/event-stream',headers={'Cache-Control':'no-cache','X-Accel-Buffering':'no'})
+    raise HTTPException(status_code=404, detail={'code':'stream_disabled', **SERVER_SPEECH_REMOVED})
 
 
 @app.get("/copilot/voice/status", tags=["Voice"])
 async def voice_status():
     """Which TTS/STT providers are active (no secrets returned)."""
     if voice_service is None:
-        return {"available": False, **stream_status(), "evon": phrase_status()}
-    return {"available": True, **voice_service.status(), **stream_status(), "evon": phrase_status()}
+        return {"available": False, "stt_provider": "wispr", "stt_available": False}
+    return {"available": True, **voice_service.status()}
 
 
 class EvonPhraseRequest(BaseModel):
@@ -911,15 +827,15 @@ class EvonPhraseRequest(BaseModel):
 
 @app.post("/copilot/evon/phrase", tags=["Copilot"])
 async def evon_phrase(request: EvonPhraseRequest):
-    return await phrase_gate_facts(request.facts, request.kind, request.lang, request.english_source, request.mode)
+    # Evon (Gnani) removed: callers keep their template wording.
+    raise HTTPException(status_code=404, detail={'code':'phrase_disabled', **SERVER_SPEECH_REMOVED})
 
-
-from copilot.live_words import router as live_words_router
-app.include_router(live_words_router)
 
 @app.websocket("/copilot/voice/stream")
 async def stream_voice(websocket: WebSocket):
-    await proxy_stream(websocket)
+    await websocket.accept()
+    await websocket.send_json({'type': 'unavailable', **SERVER_SPEECH_REMOVED})
+    await websocket.close(code=1000)
 
 
 @app.get("/copilot/voice/languages", response_model=LanguagesResponse, tags=["Voice"])
