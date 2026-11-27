@@ -17,6 +17,7 @@ import useTourMicrophone from '../../hooks/useTourMicrophone';
 
 
 const pageTitles = {
+  "/voice-heat-sheet": "Voice Heat Sheet",
   "/": "Dashboard",
   "/dashboard": "Dashboard",
   "/anomaly": "Composition Deviation Analysis",

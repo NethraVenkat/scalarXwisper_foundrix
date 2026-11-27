@@ -33,6 +33,7 @@ const EnergyDashboard = lazy(() => import("./pages/EnergyDashboard"));
 const InventoryForecast = lazy(() => import("./pages/InventoryForecast"));
 const SalesInvoices = lazy(() => import("./pages/SalesInvoices"));
 const MechanicalProperties = lazy(() => import("./pages/MechanicalProperties"));
+const VoiceHeatSheet = lazy(() => import("./pages/VoiceHeatSheet"));
 const Login = lazy(() => import("./pages/Login"));
 const Signup = lazy(() => import("./pages/SignUp"));
 import "./App.css";
@@ -62,7 +63,8 @@ function App() {
                     </ProtectedRoute>
                   }
                 >
-                  <Route index element={<Navigate to="/dashboard" replace />} />
+                  <Route index element={<Navigate to="/voice-heat-sheet" replace />} />
+                  <Route path="voice-heat-sheet" element={<VoiceHeatSheet />} />
                   <Route path="dashboard" element={<Dashboard />} />
                   <Route path="anomaly" element={<AnomalyDetection />} />
                   <Route path="recommendation" element={<Recommendation />} />

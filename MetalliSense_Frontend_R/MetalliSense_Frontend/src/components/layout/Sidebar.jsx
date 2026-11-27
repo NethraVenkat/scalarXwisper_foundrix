@@ -25,11 +25,19 @@ import {
   PackageSearch,
   Receipt,
   Gauge,
+  Mic,
 } from "lucide-react";
 import { useMeltFlow } from "../../context/MeltFlowContext";
 import logo from "../../assets/Metallisense-logo.png";
 
 const sidebarItems = [
+  {
+    id: "voice-heat-sheet",
+    label: "Voice Heat Sheet",
+    icon: Mic,
+    path: "/voice-heat-sheet",
+    category: "core",
+  },
   {
     id: "onboard-tour",
     label: "Onboard Tour",
@@ -218,10 +226,17 @@ const Sidebar = ({ setRunTour, onStartTour }) => {
     { title: "Training Data", ids: ["synthetic-data", "training-data", "semantic-search", "cost-analysis"] },
   ];
   const stagedIds = new Set(STAGES.flatMap((st) => st.ids));
-  const GENERAL_IDS = ["onboard-tour", "technical-docs", "dashboard", "spectrometer", "grades"];
+  const GENERAL_IDS = ["voice-heat-sheet", "onboard-tour", "technical-docs", "dashboard", "spectrometer", "grades"];
   // Anything not placed in a stage stays visible under General.
   const coreItems = [...pick(GENERAL_IDS), ...sidebarItems.filter((item) => !GENERAL_IDS.includes(item.id) && !stagedIds.has(item.id))];
-  const stageSections = STAGES.map((st) => ({ ...st, items: pick(st.ids) })).filter((st) => st.items.length);
+  const allStageSections = STAGES.map((st) => ({ ...st, items: pick(st.ids) })).filter((st) => st.items.length);
+  // Round 2 focus mode: the voice heat sheet is the product; the rest sits behind "Full app".
+  const focusMode = import.meta.env.VITE_FOCUS_MODE === 'true';
+  const [showFullApp, setShowFullApp] = useState(() => { try { return localStorage.getItem('metallisense.fullApp') === 'true'; } catch { return false; } });
+  const toggleFullApp = () => setShowFullApp((v) => { const next = !v; try { localStorage.setItem('metallisense.fullApp', String(next)); } catch { /* optional */ } return next; });
+  const focused = focusMode && !showFullApp;
+  const visibleCoreItems = focused ? pick(["voice-heat-sheet"]) : coreItems;
+  const stageSections = focused ? [] : allStageSections;
 
   return (
     <>
@@ -269,7 +284,7 @@ const Sidebar = ({ setRunTour, onStartTour }) => {
                   General
                 </div>
 
-                {coreItems.map((item) => {
+                {visibleCoreItems.map((item) => {
                   if (item.isTour) {
                     return (
                       <button
@@ -331,6 +346,11 @@ const Sidebar = ({ setRunTour, onStartTour }) => {
                 })}
               </div>
 
+              {focusMode && (
+                <button onClick={toggleFullApp} className="w-full text-left text-xs font-semibold text-emerald-700 hover:underline px-2">
+                  {showFullApp ? "Hide full app" : "Show full app (21 pages)"}
+                </button>
+              )}
               {stageSections.map((section) => (
                 <div key={section.title} className="pb-1">
                   <div className="text-xs font-bold text-metal-500 uppercase tracking-wider mb-2 px-2">
