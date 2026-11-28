@@ -31,7 +31,9 @@ def model_name() -> str:
 
 
 def threads() -> int:
-    return int(os.getenv("LOCAL_STT_THREADS") or 0) or max(1, os.cpu_count() or 4)
+    # 4 threads: on Docker Desktop for Windows, more threads than real cores slows it down a lot
+    # (measured: 28 s with 4 threads, 40-250 s with 12). LOCAL_STT_THREADS overrides.
+    return int(os.getenv("LOCAL_STT_THREADS") or 0) or min(4, os.cpu_count() or 4)
 
 
 def enabled() -> bool:
@@ -42,7 +44,6 @@ def _load() -> None:
     global _model
     try:
         from faster_whisper import WhisperModel  # imported here: the Agent starts even without it
-        # All CPU cores (the default is 4): a short turn takes a few seconds instead of half a minute.
         _model = WhisperModel(model_name(), device="cpu", compute_type="int8", cpu_threads=threads(),
                               download_root=os.getenv("LOCAL_STT_CACHE") or None)
         # Warm-up on one second of silence: the first real turn is then as fast as the rest.
