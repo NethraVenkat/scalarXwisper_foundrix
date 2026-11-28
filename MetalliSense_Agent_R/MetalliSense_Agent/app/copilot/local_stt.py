@@ -30,6 +30,10 @@ def model_name() -> str:
     return os.getenv("LOCAL_STT_MODEL", "small").strip() or "small"
 
 
+def threads() -> int:
+    return int(os.getenv("LOCAL_STT_THREADS") or 0) or max(1, os.cpu_count() or 4)
+
+
 def enabled() -> bool:
     return os.getenv("LOCAL_STT", "auto").strip().lower() not in {"off", "false", "0", "no"}
 
@@ -38,7 +42,8 @@ def _load() -> None:
     global _model
     try:
         from faster_whisper import WhisperModel  # imported here: the Agent starts even without it
-        _model = WhisperModel(model_name(), device="cpu", compute_type="int8",
+        # All CPU cores (the default is 4): a short turn takes a few seconds instead of half a minute.
+        _model = WhisperModel(model_name(), device="cpu", compute_type="int8", cpu_threads=threads(),
                               download_root=os.getenv("LOCAL_STT_CACHE") or None)
         _state.update(status="ready", error=None)
     except Exception as exc:  # no network on first start, missing package, bad model name
@@ -89,8 +94,9 @@ def transcribe(audio: bytes, language: Optional[str] = None, purpose: Optional[s
     if m is None:
         start_loading()
         return {"text": "", "language": lang, "success": False, "error": f"local_stt_{_state['status']}"}
-    segments, _info = m.transcribe(_samples(audio), language=WHISPER_LANG.get(lang, "en"), beam_size=3,
+    # Greedy decoding without timestamps: one short spoken turn, so speed matters more than beam search.
+    segments, _info = m.transcribe(_samples(audio), language=WHISPER_LANG.get(lang, "en"), beam_size=1,
                                    initial_prompt=prompt_for(purpose), condition_on_previous_text=False,
-                                   vad_filter=True, temperature=0.0)
+                                   without_timestamps=True, vad_filter=True, temperature=0.0)
     text = " ".join(seg.text.strip() for seg in segments).strip()
     return {"text": text, "language": lang, "success": bool(text), "error": None if text else "no_speech", "provider": "local"}
