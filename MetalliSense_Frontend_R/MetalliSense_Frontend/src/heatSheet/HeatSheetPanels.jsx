@@ -36,11 +36,12 @@ export function StepTracker({ steps, current }) {
 }
 
 // ── Mic button with a live level ring ───────────────────────────────────────
-export function MicButton({ listening, busy, canListen, level, onDown, onUp, onLeave, icon }) {
+export function MicButton({ listening, busy, canListen, level, onDown, onUp, onLeave, icon, auto = false }) {
   const ring = listening ? 1 + Math.min(level, 1) * 0.35 : 1;
   return (
     <div className="relative flex h-44 w-44 items-center justify-center">
       <span aria-hidden="true" className={`absolute inset-0 rounded-full transition-transform duration-100 ${listening ? 'bg-red-400/25' : canListen && !busy ? 'bg-primary-400/15' : 'bg-transparent'}`} style={{ transform: `scale(${ring})` }} />
+      {auto && !listening && !busy && <span aria-hidden="true" className="absolute inset-3 rounded-full border-2 border-primary-400/60 animate-ping" />}
       {busy && <span aria-hidden="true" className="absolute inset-1 rounded-full border-4 border-primary-200 border-t-primary-600 animate-spin" />}
       <button onPointerDown={onDown} onPointerUp={onUp} onPointerLeave={onLeave}
         disabled={!canListen || busy} aria-label={listening ? 'Release to send' : 'Hold to talk'}

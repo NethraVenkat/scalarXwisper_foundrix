@@ -7,6 +7,8 @@
 
 | Lines | File | Purpose |
 |---:|---|---|
+| 82 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/services/handsFree.js` | Hands-free listening: finds each sentence by voice level and pauses; pauses while Kural speaks |
+| 99 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/services/browserWhisper.js` | Whisper speech-to-text inside the browser (WebGPU or WebAssembly) when no Wispr key is set |
 | 39 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatCost.js` | ₹ impact: correction cost vs a rejected heat, from lot prices and the energy model |
 | 45 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/shiftLog.js` | Owner's shift summary: today's heats and rupees saved, one WhatsApp message |
 | 231 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/pages/VoiceHeatSheet.jsx` | Main screen: hold-to-talk, conversation, sample heat |
@@ -25,7 +27,7 @@
 | 8 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/sampleHeat.js` | Sample heat in four languages |
 | 28 + 49 | `docker-compose.yml`, four `Dockerfile`s, `nginx.conf` | One-command start |
 
-**Total: about 2,300 new lines**, plus edits to existing files (below).
+**Total: about 2,500 new lines**, plus edits to existing files (below).
 
 ## Changed files
 

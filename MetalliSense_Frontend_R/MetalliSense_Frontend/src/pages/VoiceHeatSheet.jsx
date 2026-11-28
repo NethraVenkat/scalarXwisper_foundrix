@@ -12,8 +12,10 @@ import { predictMechanical } from '../services/mechanicalService';
 import { completeHeat } from '../services/salesService';
 import { microphoneSupported, startWavRecording, transcribeWithWispr, wisprStatus, speakBrowser, stopSpeaking, replyVoiceStatus, onVoicesChanged } from '../services/browserSpeech';
 import { browserWhisperSupported, loadBrowserWhisper, onBrowserWhisper, transcribeInBrowser } from '../services/browserWhisper';
+import { startHandsFree } from '../services/handsFree';
 import { handleTurn, initialState } from '../heatSheet/heatFlow';
 import { say } from '../heatSheet/messages';
+import { parseHeatSpeech } from '../heatSheet/parseHeatSpeech';
 import { StepTracker, MicButton, Conversation, GateStrip, ChargeList, ChemistryPanel, PlanPanel, TapPanel, ImpactCard, TrySaying, ShiftCard } from '../heatSheet/HeatSheetPanels';
 import { heatImpact } from '../heatSheet/heatCost';
 import { shiftEntry, readShift, addToShift, clearShift, shiftWhatsappLink } from '../heatSheet/shiftLog';
@@ -109,7 +111,13 @@ export default function VoiceHeatSheet() {
   useEffect(() => () => { recording.current?.cancel(); stopSpeaking(); }, []);
 
   const note = useCallback(text => setTurns(t => [...t, { who: 'kural', text }]), []);
-  const speak = useCallback(async (text, lang = m.reply) => { note(text); if (!muted) await speakBrowser(text, lang); }, [muted, m.reply, note]);
+  const speakingRef = useRef(false);
+  const speak = useCallback(async (text, lang = m.reply) => {
+    note(text);
+    if (muted) return;
+    speakingRef.current = true;
+    try { await speakBrowser(text, lang); } finally { setTimeout(() => { speakingRef.current = false; }, 350); }
+  }, [muted, m.reply, note]);
 
   const runTurn = useCallback(async (transcript, meta) => {
     setInterim('');
@@ -145,6 +153,12 @@ export default function VoiceHeatSheet() {
     setListening(false);
     if (!rec) return;
     const wav = await rec.stop();
+    await heardRef.current(wav, 'button');
+  }, []);
+  stopRef.current = stopAndRun;
+
+  // One recorded sentence (from the button or from hands-free listening) → text → the heat flow.
+  const heard = useCallback(async (wav, how) => {
     busyRef.current = true; setBusy(true); setInterim(engine === 'wispr' ? 'Sending to Wispr…' : 'Transcribing on this computer…');
     const started = performance.now();
     let result;
@@ -157,15 +171,20 @@ export default function VoiceHeatSheet() {
     busyRef.current = false; setBusy(false);
     if (!result.success) {
       if (result.error === 'key_not_set') { setWispr({ ready: false, message: 'Wispr key not set.' }); note('Wispr key not set. Press Play sample heat to run the same four turns.'); }
-      else if (result.error === 'audio_too_short') note('Too short. Hold the button the whole time you speak.');
-      else if (result.error === 'no_speech') note('No speech heard. Hold the button, speak, then release. Or type the turn below.');
+      else if (result.error === 'audio_too_short') { if (how === 'button') note('Too short. Hold the button the whole time you speak, or turn on hands-free.'); }
+      else if (result.error === 'no_speech') { if (how === 'button') note('No speech heard. Speak, then pause, or type the turn below.'); }
       else if (String(result.error).startsWith('local_stt_')) { wisprStatus().then(setWispr); note('The offline speech model is still loading. Try again in a minute, or type the turn below.'); }
       else note(`Speech service error (${result.error}). Try again, or press Play sample heat.`);
       setInterim(''); return;
     }
-    await runTurn(result.text, `spoken · heard in ${heardIn} s · ${engineLabel}`);
+    // Hands-free: "new heat" / "puthu heat" / "नई हीट" starts the next heat by voice.
+    if (/\b(new|next|puthu|pudhu|nayi|nai)\s+heat\b|புது\s*ஹீட்|நியூ\s*ஹீட்|नई\s*हीट|न्यू\s*हीट/i.test(result.text) && flowRef.current.step === 'done') { setTurns(t => [...t, { who: 'you', text: result.text }]); await newHeatRef.current(); return; }
+    // Hands-free hears the whole room: anything that is not a heat sentence, a yes/no or a question
+    // (noise Whisper turned into "Thank you." and the like) is ignored quietly.
+    if (how === 'hands-free' && !parseHeatSpeech(result.text).intent) { setInterim(''); return; }
+    await runTurn(result.text, `${how === 'hands-free' ? 'hands-free' : 'spoken'} · heard in ${heardIn} s · ${engineLabel}`);
   }, [runTurn, m.listen, engine, engineLabel]);
-  stopRef.current = stopAndRun;
+  const heardRef = useRef(heard); heardRef.current = heard;
 
   useEffect(() => {
     const down = e => { if (e.code === 'Space' && !e.repeat && e.target === document.body) { e.preventDefault(); startListening(); } };
@@ -174,6 +193,7 @@ export default function VoiceHeatSheet() {
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
   }, [startListening, stopAndRun]);
 
+  const newHeatRef = useRef(null);
   const newHeat = async () => {
     recording.current?.cancel(); recording.current = null; setListening(false); stopSpeaking();
     try { await resetDemo(); } catch { /* backend offline: state still resets */ }
@@ -182,6 +202,37 @@ export default function VoiceHeatSheet() {
   };
 
   // The same four turns as text, through the same flow and models. Starts a fresh heat if one is finished.
+  newHeatRef.current = newHeat;
+
+  // ── Hands-free: listen whenever Kural is free; a pause in speech ends the sentence ──
+  const [handsFree, setHandsFree] = useState(() => { try { return localStorage.getItem('metallisense.heatsheet.handsfree') !== '0'; } catch { return true; } });
+  const [hf, setHf] = useState('off'); // off | needs-tap | starting | listening | hearing | error
+  const playingRef = useRef(false); playingRef.current = playing;
+  useEffect(() => { try { localStorage.setItem('metallisense.heatsheet.handsfree', handsFree ? '1' : '0'); } catch { /* optional */ } }, [handsFree]);
+  useEffect(() => {
+    if (!handsFree || !canListen) { setHf('off'); return undefined; }
+    let session = null; let cancelled = false;
+    const begin = async () => {
+      setHf('starting');
+      try {
+        session = await startHandsFree({
+          isPaused: () => busyRef.current || speakingRef.current || playingRef.current || !!recording.current,
+          onLevel: setLevel,
+          onSpeechStart: () => { if (!cancelled) { setHf('hearing'); setInterim('Hearing you…'); } },
+          onUtterance: wav => { if (cancelled) return; setHf('listening'); heardRef.current(wav, 'hands-free'); },
+        });
+        if (cancelled) session.stop(); else setHf('listening');
+      } catch { if (!cancelled) setHf('error'); }
+    };
+    // Browsers open the microphone and speak only after the person has used the page once
+    // (arriving here from the sidebar counts). Otherwise wait for one tap or key press.
+    const used = globalThis.navigator?.userActivation?.hasBeenActive ?? true;
+    const onFirstUse = () => { window.removeEventListener('pointerdown', onFirstUse); window.removeEventListener('keydown', onFirstUse); if (!cancelled) begin(); };
+    if (used) begin();
+    else { setHf('needs-tap'); window.addEventListener('pointerdown', onFirstUse); window.addEventListener('keydown', onFirstUse); }
+    return () => { cancelled = true; window.removeEventListener('pointerdown', onFirstUse); window.removeEventListener('keydown', onFirstUse); session?.stop(); };
+  }, [handsFree, canListen]);
+
   const playSample = async () => {
     setPlaying(true);
     try {
@@ -202,7 +253,12 @@ export default function VoiceHeatSheet() {
 
   const current = stepIndex(flow.step);
   const working = busy || playing;
-  const status = listening ? 'Listening… release to send' : busy ? 'Kural is checking…' : canListen ? 'Hold to talk · or hold Space'
+  const status = listening ? 'Listening… release to send' : busy ? 'Kural is checking…'
+    : handsFree && hf === 'hearing' ? 'Hearing you… pause when you finish'
+    : handsFree && hf === 'listening' ? 'Listening · just speak, no button needed'
+    : handsFree && hf === 'needs-tap' ? 'Tap anywhere once to start hands-free listening'
+    : handsFree && hf === 'error' ? 'Microphone blocked: allow it in the address bar, or hold to talk'
+    : canListen ? 'Hold to talk · or hold Space'
     : engine === 'browser' && bw.status === 'loading' ? `Speech model downloading ${bw.progress}%… type below meanwhile`
       : wispr.local === 'loading' ? 'Speech model loading… type below meanwhile' : 'No speech service: type below or press Play sample heat';
 
@@ -217,6 +273,11 @@ export default function VoiceHeatSheet() {
                 className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition ${mode === id ? 'bg-gradient-metal text-white shadow-metal' : 'text-metal-700 hover:bg-primary-50'} disabled:cursor-not-allowed`}>{mm.label}</button>
             ))}
           </div>
+          <button onClick={() => setHandsFree(v => !v)} aria-pressed={handsFree} data-testid="hands-free-toggle"
+            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-sm font-semibold shadow-sm transition ${handsFree ? 'border-primary-400 bg-primary-50 text-primary-800' : 'border-metal-200 bg-white text-metal-700 hover:bg-primary-50'}`}>
+            <span className={`relative inline-flex h-5 w-9 rounded-full transition ${handsFree ? 'bg-primary-500' : 'bg-metal-300'}`}><span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${handsFree ? 'left-[18px]' : 'left-0.5'}`} /></span>
+            Hands-free
+          </button>
           <button onClick={() => { setMuted(v => !v); stopSpeaking(); }} aria-label={muted ? 'Unmute Kural' : 'Mute Kural'} className="rounded-xl border border-metal-200 bg-white p-2.5 text-metal-700 shadow-sm hover:bg-primary-50">
             {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
           </button>
@@ -253,7 +314,7 @@ export default function VoiceHeatSheet() {
       <div className="grid gap-5 lg:grid-cols-5">
         <Card className="lg:col-span-2" title="Speak">
           <div className="flex flex-col items-center gap-3">
-            <MicButton listening={listening} busy={busy} canListen={canListen} level={level}
+            <MicButton listening={listening || hf === 'hearing'} busy={busy} canListen={canListen} level={level} auto={handsFree && (hf === 'listening' || hf === 'hearing')}
               onDown={startListening} onUp={stopAndRun} onLeave={() => (recording.current || starting.current.active) && stopAndRun()}
               icon={canListen ? <Mic size={56} /> : <MicOff size={56} />} />
             <div className="text-sm font-semibold text-metal-700" aria-live="polite">{status}</div>
