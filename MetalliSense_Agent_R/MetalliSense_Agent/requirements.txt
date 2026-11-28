@@ -46,7 +46,7 @@ requests==2.31.0
 
 # Offline speech-to-text when no Wispr key is set (open Whisper model, runs in this container)
 faster-whisper==1.1.1
-ctranslate2==4.5.0
+ctranslate2==4.6.0
 onnxruntime==1.20.1
 av==13.1.0
 tokenizers==0.21.0
