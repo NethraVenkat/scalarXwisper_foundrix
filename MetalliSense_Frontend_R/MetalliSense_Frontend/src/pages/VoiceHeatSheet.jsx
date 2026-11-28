@@ -11,6 +11,7 @@ import { runFullAnalysis } from '../services/workflowService';
 import { predictMechanical } from '../services/mechanicalService';
 import { completeHeat } from '../services/salesService';
 import { microphoneSupported, startWavRecording, transcribeWithWispr, wisprStatus, speakBrowser, stopSpeaking, replyVoiceStatus, onVoicesChanged } from '../services/browserSpeech';
+import { browserWhisperSupported, loadBrowserWhisper, onBrowserWhisper, transcribeInBrowser } from '../services/browserWhisper';
 import { handleTurn, initialState } from '../heatSheet/heatFlow';
 import { say } from '../heatSheet/messages';
 import { StepTracker, MicButton, Conversation, GateStrip, ChargeList, ChemistryPanel, PlanPanel, TapPanel, ImpactCard, TrySaying, ShiftCard } from '../heatSheet/HeatSheetPanels';
@@ -67,18 +68,26 @@ export default function VoiceHeatSheet() {
   const [ownerPhone, setOwnerPhone] = useState('');
   const logged = useRef(null);
   const [level, setLevel] = useState(0);
-  const [wispr, setWispr] = useState({ ready: true, message: null, provider: 'wispr', local: null });
+  const [wispr, setWispr] = useState({ ready: false, message: null, provider: null, local: null });
+  const [bw, setBw] = useState({ status: 'idle', progress: 0, device: null, error: null });
   const [voice, setVoice] = useState({ known: false, available: true });
   const recording = useRef(null);
   const flowRef = useRef(flow); flowRef.current = flow;
   const busyRef = useRef(false);
   const m = MODES[mode];
-  const canListen = microphoneSupported() && wispr.ready;
+  // Speech engine: Wispr when its key is set; otherwise Whisper inside this browser (GPU or CPU);
+  // if the browser cannot run it, the Whisper model inside the Agent container.
+  const browserOn = wispr.provider != null && !(wispr.provider === 'wispr' && wispr.ready) && browserWhisperSupported() && import.meta.env.VITE_BROWSER_STT !== 'false';
+  const engine = wispr.provider === 'wispr' && wispr.ready ? 'wispr' : browserOn && bw.status !== 'error' ? 'browser' : wispr.ready ? 'server' : 'none';
+  const canListen = microphoneSupported() && (engine === 'browser' ? bw.status === 'ready' : engine !== 'none');
+  const engineLabel = engine === 'wispr' ? 'Wispr Flow' : engine === 'browser' ? `Whisper in this browser (${bw.device === 'webgpu' ? 'GPU' : 'CPU'})` : 'offline model on the server';
 
   useEffect(() => { try { localStorage.setItem('metallisense.heatsheet.mode', mode); } catch { /* optional */ } }, [mode]);
   // Before the first spoken turn, the greeting follows the chosen language.
   useEffect(() => { setTurns(t => (t.some(x => x.who === 'you') ? t : [{ who: 'kural', text: say('welcome', m.reply) }])); }, [m.reply]);
   useEffect(() => { wisprStatus().then(setWispr); }, []);
+  useEffect(() => onBrowserWhisper(setBw), []);
+  useEffect(() => { if (browserOn) loadBrowserWhisper().catch(() => {}); }, [browserOn]);
   // A heat approved by voice goes into today's shift for the owner (once per heat).
   useEffect(() => {
     if (flow.step !== 'done' || !flow.heatId || logged.current === flow) return;
@@ -136,9 +145,14 @@ export default function VoiceHeatSheet() {
     setListening(false);
     if (!rec) return;
     const wav = await rec.stop();
-    busyRef.current = true; setBusy(true); setInterim(wispr.provider === 'local' ? 'Transcribing on this computer…' : 'Sending to Wispr…');
+    busyRef.current = true; setBusy(true); setInterim(engine === 'wispr' ? 'Sending to Wispr…' : 'Transcribing on this computer…');
     const started = performance.now();
-    const result = await transcribeWithWispr(wav, m.listen, `heat:${flowRef.current.step}`);
+    let result;
+    if (engine === 'browser') {
+      try { result = await transcribeInBrowser(wav, m.listen); } catch (err) { result = { success: false, error: `browser_stt: ${err?.message || err}` }; }
+    } else {
+      result = await transcribeWithWispr(wav, m.listen, `heat:${flowRef.current.step}`);
+    }
     const heardIn = ((performance.now() - started) / 1000).toFixed(1);
     busyRef.current = false; setBusy(false);
     if (!result.success) {
@@ -149,8 +163,8 @@ export default function VoiceHeatSheet() {
       else note(`Speech service error (${result.error}). Try again, or press Play sample heat.`);
       setInterim(''); return;
     }
-    await runTurn(result.text, `spoken · heard in ${heardIn} s · ${wispr.provider === 'local' ? 'offline model' : 'Wispr Flow'}`);
-  }, [runTurn, m.listen, wispr.provider]);
+    await runTurn(result.text, `spoken · heard in ${heardIn} s · ${engineLabel}`);
+  }, [runTurn, m.listen, engine, engineLabel]);
   stopRef.current = stopAndRun;
 
   useEffect(() => {
@@ -189,7 +203,8 @@ export default function VoiceHeatSheet() {
   const current = stepIndex(flow.step);
   const working = busy || playing;
   const status = listening ? 'Listening… release to send' : busy ? 'Kural is checking…' : canListen ? 'Hold to talk · or hold Space'
-    : wispr.local === 'loading' ? 'Speech model loading… type below meanwhile' : 'No speech service: type below or press Play sample heat';
+    : engine === 'browser' && bw.status === 'loading' ? `Speech model downloading ${bw.progress}%… type below meanwhile`
+      : wispr.local === 'loading' ? 'Speech model loading… type below meanwhile' : 'No speech service: type below or press Play sample heat';
 
   return (
     <div className="max-w-7xl mx-auto space-y-5" data-testid="voice-heat-sheet">
@@ -208,11 +223,18 @@ export default function VoiceHeatSheet() {
         </div>
       </div>
 
-      {wispr.provider === 'local' ? (
+      {engine === 'browser' ? (
+        <div className={`rounded-xl border px-4 py-3 text-sm ${bw.status === 'ready' ? 'border-primary-300 bg-primary-50 text-primary-900' : 'border-yellow-300 bg-yellow-50 text-yellow-800'}`} role="status">
+          {bw.status === 'ready'
+            ? <><strong>Speech runs in this browser.</strong> Whisper on this computer's {bw.device === 'webgpu' ? 'GPU' : 'CPU'}: no API, no key, works offline. Add WISPR_API_KEY in .env to use Wispr Flow.</>
+            : <><strong>Downloading the speech model into this browser: {bw.progress}%.</strong> First time only (a few hundred MB), then it works offline. Type a turn or press Play sample heat meanwhile.</>}
+          {bw.status === 'loading' && <div className="mt-2 h-1.5 rounded-full bg-yellow-100"><div className="h-1.5 rounded-full bg-primary-500 transition-all" style={{ width: `${bw.progress}%` }} /></div>}
+        </div>
+      ) : wispr.provider === 'local' ? (
         <div className={`rounded-xl border px-4 py-3 text-sm ${wispr.ready ? 'border-primary-300 bg-primary-50 text-primary-900' : 'border-yellow-300 bg-yellow-50 text-yellow-800'}`} role="status">
           <strong>Wispr key not set: speech runs on this computer.</strong> {wispr.message} Add WISPR_API_KEY in .env to use Wispr Flow.
         </div>
-      ) : !wispr.ready && (
+      ) : wispr.provider != null && !wispr.ready && (
         <div className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800" role="status">
           <strong>Wispr key not set.</strong> Speaking needs a Wispr Flow API key on the server (WISPR_API_KEY in .env). Type a turn, or press "Play sample heat" to run the same four turns.
         </div>
