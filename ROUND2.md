@@ -15,8 +15,9 @@
 | 188 | `MetalliSense_Frontend_R/MetalliSense_Frontend/tests/round2-heat-sheet.test.js` | 23 tests: parser, flow, safety, report, WAV recording, reply voices |
 | 105 | `MetalliSense_Agent_R/MetalliSense_Agent/app/copilot/local_explainer.py` | "Why?" answers from model outputs (no LLM) |
 | 99 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/services/browserSpeech.js` | 16 kHz WAV recording, Wispr call via Agent, on-device voice |
+| 96 | `MetalliSense_Agent_R/MetalliSense_Agent/app/copilot/local_stt.py` | Offline speech-to-text (open Whisper model in the container) when no Wispr key is set |
 | 125 | `MetalliSense_Agent_R/MetalliSense_Agent/app/copilot/wispr_client.py` | Wispr Flow speech-to-text client (step context, one retry) |
-| 122 | `MetalliSense_Agent_R/MetalliSense_Agent/tests/test_round2_wispr_and_explainer.py` | 8 tests: key not set, request shape, no key leaks, 16 kHz only, retry, short taps |
+| 122 | `MetalliSense_Agent_R/MetalliSense_Agent/tests/test_round2_wispr_and_explainer.py` | 10 tests: key not set, request shape, no key leaks, 16 kHz only, retry, short taps, offline model |
 | 124 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/messages.js` | Kural's replies in Tamil, Hindi and English |
 | 40 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatReport.js` | WhatsApp report and Excel-ready heat sheet |
 | 8 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/sampleHeat.js` | Sample heat in four languages |

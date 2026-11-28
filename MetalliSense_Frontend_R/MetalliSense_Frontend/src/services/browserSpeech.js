@@ -59,7 +59,8 @@ export async function transcribeWithWispr(file, language, purpose) {
 export async function wisprStatus() {
   try {
     const { data } = await getVoiceStatus();
-    return { ready: !!data?.stt_available, message: data?.message || null };
+    // provider: 'wispr' (key set), or 'local' (no key: open Whisper model inside the Agent).
+    return { ready: !!data?.stt_available, message: data?.message || null, provider: data?.stt_provider || 'wispr', local: data?.local_stt || null };
   } catch {
     return { ready: false, message: 'Voice service not reachable. Is docker compose running?' };
   }

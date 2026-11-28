@@ -8,6 +8,8 @@ A voice-first prototype for India's small foundries. The furnace operator speaks
 - **Users:** furnace operators and shift supervisors in MSME foundries, starting with the Coimbatore cluster
 - **Round 2 build** of our Round 1 project, MetalliSense ([Round 1 README](docs/ROUND1_README.md))
 
+> **No Wispr key?** The microphone still works: speech-to-text then runs on an open Whisper model (faster-whisper `small`) inside the agent container, downloaded once (about 0.5 GB) and then fully offline. You can also type a turn in the box under the conversation, or press **Play sample heat**.
+
 ## Run it: one command, no keys
 
 ```bash

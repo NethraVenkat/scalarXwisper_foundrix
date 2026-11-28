@@ -2,9 +2,10 @@
 #   docker compose up --build
 # Then open http://localhost:5173 in Chrome or Edge (needed for browser speech).
 # No API keys are required to start. The only outside API is Wispr Flow
-# (speech-to-text). To speak, put WISPR_API_KEY=... in a .env file next to this
-# file (never commit it). Without it the app shows "Wispr key not set" and the
-# "Play sample heat" button runs the same flow.
+# (speech-to-text): put WISPR_API_KEY=... in a .env file next to this file
+# (never commit it). Without a key, speech runs on an open Whisper model inside
+# the agent container (downloaded once, about 0.5 GB, then offline), and the
+# "Play sample heat" button runs the same flow with no microphone at all.
 services:
   ai:
     build: ./MetalliSense_AI_R/MetalliSense_AI
@@ -14,6 +15,12 @@ services:
     ports: ["8001:8001"]
     environment:
       WISPR_API_KEY: ${WISPR_API_KEY:-}
+      # No Wispr key: speech runs on an open Whisper model inside this container.
+      LOCAL_STT: ${LOCAL_STT:-auto}
+      LOCAL_STT_MODEL: ${LOCAL_STT_MODEL:-small}
+      HF_HOME: /models
+    volumes:
+      - speech-models:/models
   backend:
     build: ./MetalliSense_Backend_Simple
     ports: ["3000:3000"]
@@ -26,3 +33,5 @@ services:
     build: ./MetalliSense_Frontend_R/MetalliSense_Frontend
     ports: ["5173:80"]
     depends_on: [backend]
+volumes:
+  speech-models:

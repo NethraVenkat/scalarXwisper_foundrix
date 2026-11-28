@@ -2,7 +2,7 @@
 // Uses the existing models and endpoints. Speech-to-text: Wispr Flow only (key on the server).
 // Replies: the computer's built-in voice. Without a Wispr key the sample heat still runs.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Play, RotateCcw, Volume2, VolumeX, HelpCircle } from 'lucide-react';
+import { Mic, MicOff, Play, RotateCcw, Volume2, VolumeX, HelpCircle, SendHorizontal } from 'lucide-react';
 import Card from '../components/common/Card';
 import Badge from '../components/common/Badge';
 import Button from '../components/common/Button';
@@ -34,6 +34,15 @@ const STEPS = [
 ];
 const stepIndex = step => ({ charge: 0, confirmStart: 0, chemistry: 1, advice: 2, confirm: 3, done: 4 }[step] ?? 0);
 const decisionVariant = { GO: 'success', WARN: 'warning', HOLD: 'error' };
+// Placeholder for the type box: what the operator would say at each step.
+const TYPE_HINT = {
+  charge: 'Type: heat 1051, SG iron, pig iron 400, returns 500, steel scrap 100',
+  confirmStart: 'Type: aama / yes, or illa / no',
+  chemistry: 'Type: carbon 3.42, silicon 2.1, manganese 0.35, phosphorus 0.04, sulphur 0.01',
+  advice: 'Type: enna add pannanum? / what should I add?',
+  confirm: 'Type: aama / yes to approve the tap',
+  done: 'Heat done. Press New heat to start again',
+};
 const VOICE_NAME = { ta: 'Tamil (India)', hi: 'Hindi (India)', en: 'English (India)' };
 const readMode = () => { try { return localStorage.getItem('metallisense.heatsheet.mode') || 'tanglish'; } catch { return 'tanglish'; } };
 
@@ -47,8 +56,9 @@ export default function VoiceHeatSheet() {
   const [turns, setTurns] = useState([]);
   const [muted, setMuted] = useState(false);
   const [phone, setPhone] = useState('');
+  const [typed, setTyped] = useState('');
   const [level, setLevel] = useState(0);
-  const [wispr, setWispr] = useState({ ready: true, message: null });
+  const [wispr, setWispr] = useState({ ready: true, message: null, provider: 'wispr', local: null });
   const [voice, setVoice] = useState({ known: false, available: true });
   const recording = useRef(null);
   const flowRef = useRef(flow); flowRef.current = flow;
@@ -60,6 +70,12 @@ export default function VoiceHeatSheet() {
   // Before the first spoken turn, the greeting follows the chosen language.
   useEffect(() => { setTurns(t => (t.some(x => x.who === 'you') ? t : [{ who: 'kural', text: say('welcome', m.reply) }])); }, [m.reply]);
   useEffect(() => { wisprStatus().then(setWispr); }, []);
+  // While the offline speech model downloads on first start, check every few seconds.
+  useEffect(() => {
+    if (wispr.local !== 'loading') return undefined;
+    const t = setInterval(() => { wisprStatus().then(setWispr); }, 5000);
+    return () => clearInterval(t);
+  }, [wispr.local]);
   useEffect(() => {
     const check = () => setVoice(replyVoiceStatus(m.reply));
     check();
@@ -104,17 +120,19 @@ export default function VoiceHeatSheet() {
     setListening(false);
     if (!rec) return;
     const wav = await rec.stop();
-    busyRef.current = true; setBusy(true); setInterim('Sending to Wispr…');
+    busyRef.current = true; setBusy(true); setInterim(wispr.provider === 'local' ? 'Transcribing on this computer…' : 'Sending to Wispr…');
     const result = await transcribeWithWispr(wav, m.listen, `heat:${flowRef.current.step}`);
     busyRef.current = false; setBusy(false);
     if (!result.success) {
       if (result.error === 'key_not_set') { setWispr({ ready: false, message: 'Wispr key not set.' }); note('Wispr key not set. Press Play sample heat to run the same four turns.'); }
       else if (result.error === 'audio_too_short') note('Too short. Hold the button the whole time you speak.');
+      else if (result.error === 'no_speech') note('No speech heard. Hold the button, speak, then release. Or type the turn below.');
+      else if (String(result.error).startsWith('local_stt_')) { wisprStatus().then(setWispr); note('The offline speech model is still loading. Try again in a minute, or type the turn below.'); }
       else note(`Speech service error (${result.error}). Try again, or press Play sample heat.`);
       setInterim(''); return;
     }
     await runTurn(result.text);
-  }, [runTurn, m.listen]);
+  }, [runTurn, m.listen, wispr.provider]);
   stopRef.current = stopAndRun;
 
   useEffect(() => {
@@ -152,7 +170,8 @@ export default function VoiceHeatSheet() {
 
   const current = stepIndex(flow.step);
   const working = busy || playing;
-  const status = listening ? 'Listening… release to send' : busy ? 'Kural is checking…' : canListen ? 'Hold to talk · or hold Space' : 'Wispr key not set: press Play sample heat';
+  const status = listening ? 'Listening… release to send' : busy ? 'Kural is checking…' : canListen ? 'Hold to talk · or hold Space'
+    : wispr.local === 'loading' ? 'Speech model loading… type below meanwhile' : 'No speech service: type below or press Play sample heat';
 
   return (
     <div className="max-w-7xl mx-auto space-y-5" data-testid="voice-heat-sheet">
@@ -171,9 +190,13 @@ export default function VoiceHeatSheet() {
         </div>
       </div>
 
-      {!wispr.ready && (
+      {wispr.provider === 'local' ? (
+        <div className={`rounded-xl border px-4 py-3 text-sm ${wispr.ready ? 'border-primary-300 bg-primary-50 text-primary-900' : 'border-yellow-300 bg-yellow-50 text-yellow-800'}`} role="status">
+          <strong>Wispr key not set: speech runs on this computer.</strong> {wispr.message} Add WISPR_API_KEY in .env to use Wispr Flow.
+        </div>
+      ) : !wispr.ready && (
         <div className="rounded-xl border border-yellow-300 bg-yellow-50 px-4 py-3 text-sm text-yellow-800" role="status">
-          <strong>Wispr key not set.</strong> Speaking needs a Wispr Flow API key on the server (WISPR_API_KEY in .env). "Play sample heat" runs the same four turns without it.
+          <strong>Wispr key not set.</strong> Speaking needs a Wispr Flow API key on the server (WISPR_API_KEY in .env). Type a turn, or press "Play sample heat" to run the same four turns.
         </div>
       )}
       {voice.known && !voice.available && (
@@ -200,6 +223,13 @@ export default function VoiceHeatSheet() {
               <Button size="sm" variant="outline" onClick={newHeat} disabled={working}><RotateCcw size={16} className="mr-1" />New heat</Button>
             </div>
             <Conversation turns={turns} pending={interim} />
+            {/* Type a turn: the same flow and models as speech, for a noisy floor or no microphone. */}
+            <form className="flex w-full gap-2" onSubmit={e => { e.preventDefault(); const t = typed.trim(); if (!t || working || listening) return; setTyped(''); runTurn(t); }}>
+              <input value={typed} onChange={e => setTyped(e.target.value)} disabled={working || listening}
+                placeholder={TYPE_HINT[flow.step] || TYPE_HINT.charge} aria-label="Type what you would say"
+                className="min-w-0 flex-1 rounded-lg border border-metal-300 bg-white px-3 py-2 text-sm focus:border-primary-500 focus:outline-none focus:ring-2 focus:ring-primary-200 disabled:bg-metal-50" />
+              <Button type="submit" size="sm" disabled={!typed.trim() || working || listening} aria-label="Send typed turn"><SendHorizontal size={16} /></Button>
+            </form>
           </div>
         </Card>
 

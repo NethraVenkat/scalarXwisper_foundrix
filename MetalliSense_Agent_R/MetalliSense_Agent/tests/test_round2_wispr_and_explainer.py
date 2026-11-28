@@ -120,3 +120,56 @@ def test_retries_once_on_5xx_or_timeout_but_not_on_4xx(monkeypatch):
     assert len(session.calls) == 1
     session = FakeSession([requests.ConnectionError("down"), requests.ConnectionError("down")])
     assert wispr_client.transcribe(wav(), "ta", session=session)["error"] == "wispr_unreachable"
+
+
+# ── Offline speech model (used only when no Wispr key is set) ──────────────
+from app.copilot import local_stt  # noqa: E402
+
+
+class FakeSeg:
+    def __init__(self, text):
+        self.text = text
+
+
+class FakeWhisper:
+    def __init__(self, text):
+        self.text, self.calls = text, []
+
+    def transcribe(self, samples, **kw):
+        self.calls.append({"n": len(samples), **kw})
+        return iter([FakeSeg(t) for t in self.text]), None
+
+
+def test_local_model_transcribes_with_language_and_step_prompt():
+    m = FakeWhisper([" Carbon 3.42,", " silicon 2.1 "])
+    out = local_stt.transcribe(wav(seconds=1.0), "tanglish", "heat:chemistry", model=m)
+    assert out == {"text": "Carbon 3.42, silicon 2.1", "language": "tanglish", "success": True, "error": None, "provider": "local"}
+    call = m.calls[0]
+    assert call["language"] == "ta" and call["n"] == 16000
+    assert "spectrometer chemistry" in call["initial_prompt"] and "FeSi" in call["initial_prompt"]
+    assert local_stt.transcribe(wav(), "hi", None, model=FakeWhisper([]))["error"] == "no_speech"
+    with pytest.raises(ValueError, match="audio_too_short"):
+        local_stt.transcribe(wav(seconds=0.1), "en", None, model=m)
+
+
+def test_no_key_uses_local_model_and_key_uses_wispr(monkeypatch):
+    from app.copilot import voice_service as vs
+    monkeypatch.setattr(local_stt, "start_loading", lambda: None)
+    monkeypatch.delenv("WISPR_API_KEY", raising=False)
+    monkeypatch.setenv("LOCAL_STT", "auto")
+    monkeypatch.setattr(local_stt, "_model", FakeWhisper(["heat 1051"]))
+    monkeypatch.setitem(local_stt._state, "status", "ready")
+    svc = vs.VoiceService()
+    assert svc.transcribe_audio(wav(), "en")["text"] == "heat 1051"
+    st = svc.status()
+    assert st["stt_provider"] == "local" and st["stt_available"] is True and "Offline speech model ready" in st["message"]
+    monkeypatch.setitem(local_stt._state, "status", "loading")
+    assert svc.status()["stt_available"] is False
+    monkeypatch.setenv("LOCAL_STT", "off")
+    assert svc.status()["stt_provider"] == "wispr" and svc.status()["stt_available"] is False
+    monkeypatch.setenv("LOCAL_STT", "auto")
+    monkeypatch.setenv("WISPR_API_KEY", "k")
+    called = {}
+    monkeypatch.setattr(vs.wispr_client, "transcribe", lambda audio, language, purpose=None: called.setdefault("wispr", {"text": "aama", "success": True}))
+    assert svc.transcribe_audio(wav(), "ta")["text"] == "aama" and "wispr" in called
+    assert svc.status()["stt_provider"] == "wispr"
