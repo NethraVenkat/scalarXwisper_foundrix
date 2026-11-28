@@ -13,7 +13,9 @@ import { completeHeat } from '../services/salesService';
 import { microphoneSupported, startWavRecording, transcribeWithWispr, wisprStatus, speakBrowser, stopSpeaking, replyVoiceStatus, onVoicesChanged } from '../services/browserSpeech';
 import { handleTurn, initialState } from '../heatSheet/heatFlow';
 import { say } from '../heatSheet/messages';
-import { StepTracker, MicButton, Conversation, GateStrip, ChargeList, ChemistryPanel, PlanPanel, TapPanel } from '../heatSheet/HeatSheetPanels';
+import { StepTracker, MicButton, Conversation, GateStrip, ChargeList, ChemistryPanel, PlanPanel, TapPanel, ImpactCard, TrySaying, ShiftCard } from '../heatSheet/HeatSheetPanels';
+import { heatImpact } from '../heatSheet/heatCost';
+import { shiftEntry, readShift, addToShift, clearShift, shiftWhatsappLink } from '../heatSheet/shiftLog';
 import { whatsappLink, heatSheetCsv } from '../heatSheet/heatReport';
 import { SAMPLE_HEAT } from '../heatSheet/sampleHeat';
 
@@ -43,6 +45,10 @@ const TYPE_HINT = {
   confirm: 'Type: aama / yes to approve the tap',
   done: 'Heat done. Press New heat to start again',
 };
+// The phrase to try at each step: the sample heat's own line, in the chosen language.
+const SAY_INDEX = { charge: 0, chemistry: 1, advice: 2, confirm: 3 };
+const YES_WORD = { en: 'Yes', ta: 'ஆமா', tanglish: 'Aama', hi: 'हाँ' };
+const phraseFor = (step, sample) => (step === 'confirmStart' ? YES_WORD[sample] : SAMPLE_HEAT[sample]?.[SAY_INDEX[step]] || null);
 const VOICE_NAME = { ta: 'Tamil (India)', hi: 'Hindi (India)', en: 'English (India)' };
 const readMode = () => { try { return localStorage.getItem('metallisense.heatsheet.mode') || 'tanglish'; } catch { return 'tanglish'; } };
 
@@ -57,6 +63,9 @@ export default function VoiceHeatSheet() {
   const [muted, setMuted] = useState(false);
   const [phone, setPhone] = useState('');
   const [typed, setTyped] = useState('');
+  const [shift, setShift] = useState(() => readShift());
+  const [ownerPhone, setOwnerPhone] = useState('');
+  const logged = useRef(null);
   const [level, setLevel] = useState(0);
   const [wispr, setWispr] = useState({ ready: true, message: null, provider: 'wispr', local: null });
   const [voice, setVoice] = useState({ known: false, available: true });
@@ -70,6 +79,13 @@ export default function VoiceHeatSheet() {
   // Before the first spoken turn, the greeting follows the chosen language.
   useEffect(() => { setTurns(t => (t.some(x => x.who === 'you') ? t : [{ who: 'kural', text: say('welcome', m.reply) }])); }, [m.reply]);
   useEffect(() => { wisprStatus().then(setWispr); }, []);
+  // A heat approved by voice goes into today's shift for the owner (once per heat).
+  useEffect(() => {
+    if (flow.step !== 'done' || !flow.heatId || logged.current === flow) return;
+    logged.current = flow;
+    addToShift(shiftEntry(flow));
+    setShift(readShift());
+  }, [flow]);
   // While the offline speech model downloads on first start, check every few seconds.
   useEffect(() => {
     if (wispr.local !== 'loading') return undefined;
@@ -86,11 +102,11 @@ export default function VoiceHeatSheet() {
   const note = useCallback(text => setTurns(t => [...t, { who: 'kural', text }]), []);
   const speak = useCallback(async (text, lang = m.reply) => { note(text); if (!muted) await speakBrowser(text, lang); }, [muted, m.reply, note]);
 
-  const runTurn = useCallback(async transcript => {
+  const runTurn = useCallback(async (transcript, meta) => {
     setInterim('');
     if (!transcript?.trim()) { await speak(say('notHeard', m.reply)); return; }
     busyRef.current = true; setBusy(true);
-    setTurns(t => [...t, { who: 'you', text: transcript }]);
+    setTurns(t => [...t, { who: 'you', text: transcript, meta }]);
     try {
       const out = await handleTurn(flowRef.current, transcript, api, m.reply);
       flowRef.current = out.state; setFlow(out.state);
@@ -121,7 +137,9 @@ export default function VoiceHeatSheet() {
     if (!rec) return;
     const wav = await rec.stop();
     busyRef.current = true; setBusy(true); setInterim(wispr.provider === 'local' ? 'Transcribing on this computer…' : 'Sending to Wispr…');
+    const started = performance.now();
     const result = await transcribeWithWispr(wav, m.listen, `heat:${flowRef.current.step}`);
+    const heardIn = ((performance.now() - started) / 1000).toFixed(1);
     busyRef.current = false; setBusy(false);
     if (!result.success) {
       if (result.error === 'key_not_set') { setWispr({ ready: false, message: 'Wispr key not set.' }); note('Wispr key not set. Press Play sample heat to run the same four turns.'); }
@@ -131,7 +149,7 @@ export default function VoiceHeatSheet() {
       else note(`Speech service error (${result.error}). Try again, or press Play sample heat.`);
       setInterim(''); return;
     }
-    await runTurn(result.text);
+    await runTurn(result.text, `spoken · heard in ${heardIn} s · ${wispr.provider === 'local' ? 'offline model' : 'Wispr Flow'}`);
   }, [runTurn, m.listen, wispr.provider]);
   stopRef.current = stopAndRun;
 
@@ -223,6 +241,7 @@ export default function VoiceHeatSheet() {
               <Button size="sm" variant="outline" onClick={newHeat} disabled={working}><RotateCcw size={16} className="mr-1" />New heat</Button>
             </div>
             <Conversation turns={turns} pending={interim} />
+            <TrySaying phrase={phraseFor(flow.step, m.sample)} onUse={setTyped} disabled={working || listening} />
             {/* Type a turn: the same flow and models as speech, for a noisy floor or no microphone. */}
             <form className="flex w-full gap-2" onSubmit={e => { e.preventDefault(); const t = typed.trim(); if (!t || working || listening) return; setTyped(''); runTurn(t); }}>
               <input value={typed} onChange={e => setTyped(e.target.value)} disabled={working || listening}
@@ -248,6 +267,7 @@ export default function VoiceHeatSheet() {
             <section>
               <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-metal-500">3 · Correction and predicted properties</h4>
               <PlanPanel plan={flow.plan} mech={flow.mech} />
+              <div className="mt-3"><ImpactCard impact={heatImpact(flow)} /></div>
             </section>
             <section className="border-t border-metal-200 pt-4">
               <h4 className="mb-2 text-xs font-bold uppercase tracking-wide text-metal-500">4 · Tap and report</h4>
@@ -256,6 +276,11 @@ export default function VoiceHeatSheet() {
           </div>
         </Card>
       </div>
+
+      <Card title="Today's shift · owner view">
+        <ShiftCard entries={shift} phone={ownerPhone} setPhone={setOwnerPhone} whatsappHref={shiftWhatsappLink(shift, ownerPhone)}
+          onClear={() => { clearShift(); setShift([]); }} />
+      </Card>
     </div>
   );
 }

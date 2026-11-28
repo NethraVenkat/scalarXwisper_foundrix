@@ -6,6 +6,7 @@
 // All model calls go through the app's existing endpoints, injected as `api`.
 import { parseHeatSpeech } from './parseHeatSpeech';
 import { say, elementName, materialName, quality, strategyName, joinList } from './messages';
+import { heatImpact } from './heatCost';
 
 export const ELEMENTS = ['C', 'Si', 'Mn', 'P', 'S'];
 const REQUIRED = ['C', 'Si', 'Mn'];
@@ -105,7 +106,7 @@ export async function handleTurn(state, transcript, api, lang = 'en') {
       if (newCharge || (parsed.grade && parsed.grade !== heat.grade)) await api.updateCharge(heatId, { charge: newCharge || heat.charge, ...(parsed.grade ? { grade: parsed.grade } : {}) });
       const note = missing.length ? ` ${say('notInCharge', lang, joinList(missing.map(mt => materialName(mt, lang)), lang))}` : '';
       const gate = unwrap(await api.runGateCheck(heatId, OPERATOR));
-      const lotInfo = Object.fromEntries((lots || []).map(l => [l.lotId, { type: l.materialType, alloy: l.alloyName, supplier: l.supplier }]));
+      const lotInfo = Object.fromEntries((lots || []).map(l => [l.lotId, { type: l.materialType, alloy: l.alloyName, supplier: l.supplier, cost: l.costPerKg }]));
       const charged = newCharge ? { ...heat, charge: newCharge } : heat;
       const next = { ...s, heatId, grade: parsed.grade || heat.grade, heat: charged, lots: lotInfo, gate, step: 'charge' };
       const num = heatId.replace('H-', '');
@@ -175,7 +176,9 @@ export async function handleTurn(state, transcript, api, lang = 'en') {
       if (parsed.intent === 'yes') {
         if (s.mech?.quality_result === 'FAIL') return reply({ ...s, step: 'chemistry' }, 'adviceFail', strategyName(s.plan.strategy, lang), '', Math.round(s.mech.predicted_uts_mpa || 0), round(s.mech.predicted_elongation_pct || 0, 1));
         const tap = unwrap(await api.completeHeat(s.heatId, { approvedBy: OPERATOR, composition: withBalance(s.plan.corrected), mechanical: s.mech, acceptedStrategy: { strategy: s.plan.strategy, estimatedCost: s.plan.estimatedCost?.totalAdditionsCost ?? null } }));
-        return reply({ ...s, tap, step: 'done' }, 'tapped', s.heatId.replace('H-', ''));
+        const out = reply({ ...s, tap, step: 'done' }, 'tapped', s.heatId.replace('H-', ''));
+        const impact = heatImpact(out.state);
+        return impact?.savedRs ? { ...out, speech: `${out.speech} ${say('savedLine', lang, impact.savedRs.toLocaleString('en-IN'))}` } : out;
       }
       if (parsed.intent === 'no') return reply({ ...s, step: 'chemistry' }, 'tapHeld');
     }

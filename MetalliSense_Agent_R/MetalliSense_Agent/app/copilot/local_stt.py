@@ -45,6 +45,11 @@ def _load() -> None:
         # All CPU cores (the default is 4): a short turn takes a few seconds instead of half a minute.
         _model = WhisperModel(model_name(), device="cpu", compute_type="int8", cpu_threads=threads(),
                               download_root=os.getenv("LOCAL_STT_CACHE") or None)
+        # Warm-up on one second of silence: the first real turn is then as fast as the rest.
+        try:
+            list(_model.transcribe(np.zeros(16000, dtype=np.float32), language="en", beam_size=1, without_timestamps=True)[0])
+        except Exception:
+            pass
         _state.update(status="ready", error=None)
     except Exception as exc:  # no network on first start, missing package, bad model name
         _state.update(status="error", error=f"{type(exc).__name__}: {exc}"[:200])

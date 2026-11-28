@@ -7,6 +7,8 @@
 
 | Lines | File | Purpose |
 |---:|---|---|
+| 39 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatCost.js` | ₹ impact: correction cost vs a rejected heat, from lot prices and the energy model |
+| 45 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/shiftLog.js` | Owner's shift summary: today's heats and rupees saved, one WhatsApp message |
 | 231 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/pages/VoiceHeatSheet.jsx` | Main screen: hold-to-talk, conversation, sample heat |
 | 191 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatFlow.js` | Four spoken turns over the existing model endpoints, with safety rules |
 | 170 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/parseHeatSpeech.js` | Tamil / Tanglish / Hindi / English speech to heat-sheet fields |
@@ -23,7 +25,7 @@
 | 8 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/sampleHeat.js` | Sample heat in four languages |
 | 28 + 49 | `docker-compose.yml`, four `Dockerfile`s, `nginx.conf` | One-command start |
 
-**Total: about 1,800 new lines**, plus edits to existing files (below).
+**Total: about 2,300 new lines**, plus edits to existing files (below).
 
 ## Changed files
 

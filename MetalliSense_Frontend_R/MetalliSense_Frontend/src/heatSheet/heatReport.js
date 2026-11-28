@@ -1,5 +1,6 @@
 // Round 2 · Outputs of a finished heat: WhatsApp report text and an Excel-ready heat sheet.
 import { ELEMENTS } from './heatFlow';
+import { heatImpact, rupees } from './heatCost';
 
 const fmt = (v, d = 2) => (v == null || Number.isNaN(Number(v)) ? '-' : Number(v).toFixed(d));
 
@@ -15,6 +16,7 @@ export function reportText(state) {
     `Correction (${plan?.strategy || '-'}): ${adds}`,
     `Predicted: UTS ${fmt(mech?.predicted_uts_mpa, 0)} MPa, YS ${fmt(mech?.predicted_ys_mpa, 0)} MPa, elongation ${fmt(mech?.predicted_elongation_pct, 1)}%, ${fmt(mech?.predicted_hardness_hb, 0)} HB (${mech?.quality_result || '-'})`,
     `Tap: ${tap ? `approved by ${tap.tap?.approvedBy || 'voice'}` : 'not approved'}`,
+    ...(heatImpact(state) ? [`Cost: correction ${rupees(heatImpact(state).correction.rs)} vs rejected heat ${rupees(heatImpact(state).reject.rs)}, saved about ${rupees(heatImpact(state).savedRs)}`] : []),
     'Recorded by voice. Predictions are estimates; confirm with a test bar.',
   ].join('\n');
 }
@@ -32,6 +34,8 @@ export function heatSheetRows(state) {
   rows.push(['Strategy', plan?.strategy || ''], ['UTS MPa', mech?.predicted_uts_mpa ?? ''], ['YS MPa', mech?.predicted_ys_mpa ?? ''],
     ['Elongation %', mech?.predicted_elongation_pct ?? ''], ['Hardness HB', mech?.predicted_hardness_hb ?? ''], ['Quality', mech?.quality_result || ''],
     ['Tap approved', tap ? 'yes' : 'no'], ['Recorded', new Date().toISOString()]);
+  const impact = heatImpact(state);
+  if (impact) rows.push(['Correction cost Rs', impact.correction.rs], ['Rejected heat cost Rs', impact.reject.rs], ['Saved Rs (estimate)', impact.savedRs]);
   (state.log || []).forEach((entry, i) => rows.push([`Heard ${i + 1}`, entry.heard]));
   return rows;
 }

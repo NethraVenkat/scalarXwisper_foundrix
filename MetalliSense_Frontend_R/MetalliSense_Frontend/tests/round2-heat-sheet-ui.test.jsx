@@ -47,3 +47,55 @@ describe('voice heat sheet panels', () => {
     expect(html(<TapPanel flow={{ ...done, step: 'confirm' }} phone="" setPhone={() => {}} whatsappHref="" onDownload={() => {}} />)).toMatch(/never approves a tap outside grade/);
   });
 });
+
+// ── ₹ impact and the owner's shift ──────────────────────────────────────────
+import { heatImpact, correctionCost, rejectCost, rupees } from '../src/heatSheet/heatCost';
+import { shiftEntry, addToShift, readShift, shiftText, clearShift } from '../src/heatSheet/shiftLog';
+import { ImpactCard, TrySaying, ShiftCard } from '../src/heatSheet/HeatSheetPanels';
+import { reportText, heatSheetRows } from '../src/heatSheet/heatReport';
+
+const LOTS = {
+  'PIG-0901': { type: 'PIG_IRON', cost: 50 }, 'RET-1043': { type: 'RETURNS', cost: 38 }, 'SCR-0912': { type: 'STEEL_SCRAP', cost: 36 },
+  'ALY-0903': { type: 'FERROALLOY', alloy: 'FeSi-75', cost: 105 }, 'ALY-0904': { type: 'FERROALLOY', alloy: 'HC FeMn', cost: 78 }, 'ALY-0905': { type: 'FERROALLOY', alloy: 'Recarburiser', cost: 65 },
+};
+const SAMPLE = {
+  ...done, lots: LOTS, gate: { ...gate, energy: { rs: 4308 } },
+  heat: { charge: [{ lotId: 'PIG-0901', kg: 400 }, { lotId: 'RET-1043', kg: 500 }, { lotId: 'SCR-0912', kg: 100 }, { lotId: 'ALY-0903', kg: 12 }, { lotId: 'ALY-0904', kg: 8 }] },
+  plan: { ...done.plan, lines: [{ element: 'C', pct: 0.08, alloy: 'recarburiser', kg: 1 }, { element: 'Si', pct: 0.2, alloy: 'FeSi 75', kg: 3 }, { element: 'Mn', pct: 0.3, alloy: 'FeMn', kg: 4 }] },
+};
+
+class MemoryStorage { constructor() { this.m = {}; } getItem(k) { return this.m[k] ?? null; } setItem(k, v) { this.m[k] = String(v); } removeItem(k) { delete this.m[k]; } }
+
+describe('rupees saved by a voice correction', () => {
+  it('prices the correction from the lot prices', () => {
+    expect(correctionCost(SAMPLE.plan, LOTS)).toMatchObject({ rs: 65 + 315 + 312 });
+  });
+  it('prices a rejected heat as melting energy plus metal downgraded to returns', () => {
+    // charge value 20000 + 19000 + 3600 + 1260 + 624 = 44484; as returns 1020 × 38 = 38760
+    expect(rejectCost(SAMPLE.heat, LOTS, { rs: 4308 })).toEqual({ kg: 1020, downgradeRs: 5724, energyRs: 4308, rs: 10032 });
+    expect(heatImpact(SAMPLE).savedRs).toBe(10032 - 692);
+    expect(heatImpact({ ...SAMPLE, plan: null })).toBeNull();
+    expect(rupees(9340)).toBe('₹9,340');
+  });
+  it('shows the saving on screen, in the WhatsApp report and in the Excel sheet', () => {
+    expect(html(<ImpactCard impact={heatImpact(SAMPLE)} />)).toMatch(/₹9,340/);
+    expect(reportText(SAMPLE)).toMatch(/correction ₹692 vs rejected heat ₹10,032, saved about ₹9,340/);
+    expect(heatSheetRows(SAMPLE)).toContainEqual(['Saved Rs (estimate)', 9340]);
+  });
+  it('keeps today\'s shift, one row per heat, and writes the owner\'s message', () => {
+    const store = new MemoryStorage();
+    const at = new Date('2026-11-28T10:30:00Z');
+    addToShift(shiftEntry(SAMPLE, at), store);
+    addToShift(shiftEntry(SAMPLE, at), store);
+    addToShift(shiftEntry({ ...SAMPLE, heatId: 'H-1052' }, at), store);
+    const rows = readShift(store, '2026-11-28');
+    expect(rows.map(r => r.heatId)).toEqual(['H-1051', 'H-1052']);
+    expect(shiftText(rows, '2026-11-28')).toMatch(/2 heats approved by voice[\s\S]*rejected heats avoided ₹18,680/);
+    expect(html(<ShiftCard entries={rows} phone="" setPhone={() => {}} whatsappHref="#" onClear={() => {}} />)).toMatch(/Send shift to owner/);
+    clearShift(store); expect(readShift(store, '2026-11-28')).toEqual([]);
+  });
+  it('suggests the phrase for the step', () => {
+    expect(html(<TrySaying phrase="Enna add pannanum?" onUse={() => {}} />)).toMatch(/Try saying[\s\S]*Enna add pannanum\?/);
+    expect(html(<TrySaying phrase={null} onUse={() => {}} />)).toBe('');
+  });
+});

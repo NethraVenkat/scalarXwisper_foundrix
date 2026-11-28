@@ -6,6 +6,7 @@ import Badge from '../components/common/Badge';
 import Button from '../components/common/Button';
 import { ELEMENTS } from './heatFlow';
 import { elementName } from './messages';
+import { rupees } from './heatCost';
 
 const MATERIAL = { PIG_IRON: 'Pig iron', RETURNS: 'Returns', STEEL_SCRAP: 'Steel scrap', CI_SCRAP: 'CI scrap', DRI: 'DRI', FERROALLOY: 'Ferroalloy' };
 const fmtPct = (el, v) => (v == null ? '—' : Number(v).toFixed(el === 'P' || el === 'S' ? 3 : 2));
@@ -63,7 +64,10 @@ export function Conversation({ turns, pending }) {
         {turns.map((t, i) => (t.who === 'you'
           ? (
             <div key={i} className="flex justify-end gap-2">
-              <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-white px-3 py-2 text-sm text-metal-800 shadow-sm border border-metal-200">{t.text}</div>
+              <div className="max-w-[85%] rounded-2xl rounded-tr-sm bg-white px-3 py-2 text-sm text-metal-800 shadow-sm border border-metal-200">
+                {t.text}
+                {t.meta && <div className="mt-0.5 text-[10px] text-metal-400">{t.meta}</div>}
+              </div>
               <span className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-metal-200 text-metal-600"><User size={14} /></span>
             </div>
           ) : (
@@ -224,6 +228,88 @@ export function TapPanel({ flow, phone, setPhone, whatsappHref, onDownload }) {
         <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center rounded-lg bg-gradient-metal px-3 py-1.5 text-sm font-semibold text-white shadow-metal"><Send size={16} className="mr-1" />Send on WhatsApp</a>
         <Button size="sm" variant="outline" onClick={onDownload}><Download size={16} className="mr-1" />Heat sheet (Excel)</Button>
       </div>
+    </div>
+  );
+}
+
+// ── ₹ impact: correcting this heat vs rejecting it ──────────────────────────
+export function ImpactCard({ impact }) {
+  if (!impact) return null;
+  const { correction, reject, savedRs } = impact;
+  return (
+    <div className="rounded-xl border border-primary-200 bg-white p-3" data-testid="impact-card">
+      <div className="grid grid-cols-3 items-stretch gap-2 text-center">
+        <div className="rounded-lg bg-metal-50 px-2 py-2">
+          <div className="text-[11px] font-semibold uppercase text-metal-500">Correction</div>
+          <div className="font-mono text-lg font-bold text-metal-900">{rupees(correction.rs)}</div>
+          <div className="text-[11px] text-metal-500">{correction.lines.map(l => `${l.kg} kg × ₹${l.price}`).join(' + ') || 'no additions'}</div>
+        </div>
+        <div className="rounded-lg bg-metal-50 px-2 py-2">
+          <div className="text-[11px] font-semibold uppercase text-metal-500">If rejected</div>
+          <div className="font-mono text-lg font-bold text-metal-900">{rupees(reject.rs)}</div>
+          <div className="text-[11px] text-metal-500">energy {rupees(reject.energyRs)} + metal to returns {rupees(reject.downgradeRs)}</div>
+        </div>
+        <div className="rounded-lg bg-gradient-metal px-2 py-2 text-white">
+          <div className="text-[11px] font-semibold uppercase opacity-90">Saved by voice</div>
+          <div className="font-mono text-xl font-extrabold">{rupees(savedRs)}</div>
+          <div className="text-[11px] opacity-90">this heat · estimate</div>
+        </div>
+      </div>
+      <p className="mt-2 text-[11px] text-metal-500">From your lot prices (₹/kg) and the energy model's ₹ for this melt.</p>
+    </div>
+  );
+}
+
+// ── "Try saying": the phrase for this step, in the chosen language ─────────
+export function TrySaying({ phrase, onUse, disabled }) {
+  if (!phrase) return null;
+  return (
+    <button type="button" onClick={() => onUse(phrase)} disabled={disabled} data-testid="try-saying"
+      className="w-full rounded-lg border border-dashed border-primary-300 bg-primary-50/60 px-3 py-2 text-left text-sm text-primary-900 transition hover:bg-primary-100 disabled:opacity-60">
+      <span className="mr-1 text-[11px] font-bold uppercase tracking-wide text-primary-700">Try saying</span>
+      “{phrase}”
+      <span className="ml-1 text-[11px] text-primary-600">(tap to type it)</span>
+    </button>
+  );
+}
+
+// ── Owner's view: today's shift ────────────────────────────────────────────
+export function ShiftCard({ entries, phone, setPhone, whatsappHref, onClear }) {
+  const saved = entries.reduce((s, e) => s + e.savedRs, 0);
+  return (
+    <div data-testid="shift-card">
+      {!entries.length ? (
+        <p className="text-sm text-metal-500">Heats approved by voice today appear here, with the rupees each correction saved. The owner gets the whole shift in one WhatsApp message.</p>
+      ) : (
+        <>
+          <div className="mb-3 grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-lg bg-metal-50 py-2"><div className="text-[11px] font-semibold uppercase text-metal-500">Heats</div><div className="font-mono text-xl font-bold">{entries.length}</div></div>
+            <div className="rounded-lg bg-metal-50 py-2"><div className="text-[11px] font-semibold uppercase text-metal-500">Corrections</div><div className="font-mono text-xl font-bold">{rupees(entries.reduce((s, e) => s + e.correctionRs, 0))}</div></div>
+            <div className="rounded-lg bg-gradient-metal py-2 text-white"><div className="text-[11px] font-semibold uppercase opacity-90">Saved</div><div className="font-mono text-xl font-extrabold">{rupees(saved)}</div></div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-left text-[11px] uppercase text-metal-500"><th className="py-1">Heat</th><th>Time</th><th>Added</th><th>UTS</th><th className="text-right">Saved</th></tr></thead>
+              <tbody>
+                {entries.map(e => (
+                  <tr key={`${e.heatId}-${e.at}`} className="border-t border-metal-100">
+                    <td className="py-1.5 font-semibold">{e.heatId} <span className="text-xs font-normal text-metal-500">{e.grade}</span></td>
+                    <td className="text-metal-600">{new Date(e.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</td>
+                    <td className="text-metal-700">{e.adds}</td>
+                    <td className="font-mono">{e.uts} <span className={e.quality === 'PASS' ? 'text-primary-700' : 'text-red-600'}>{e.quality}</span></td>
+                    <td className="text-right font-mono font-bold text-primary-700">{rupees(e.savedRs)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <input value={phone} onChange={e => setPhone(e.target.value)} placeholder="Owner WhatsApp (optional)" aria-label="Owner WhatsApp number" className="w-52 rounded-lg border border-metal-300 px-3 py-1.5 text-sm" />
+            <a href={whatsappHref} target="_blank" rel="noopener noreferrer" className="inline-flex items-center rounded-lg bg-gradient-metal px-3 py-1.5 text-sm font-semibold text-white shadow-metal"><Send size={16} className="mr-1" />Send shift to owner</a>
+            <Button size="sm" variant="outline" onClick={onClear}>Clear shift</Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }
