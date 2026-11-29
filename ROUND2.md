@@ -11,7 +11,7 @@
 | 99 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/services/browserWhisper.js` | Whisper speech-to-text inside the browser (WebGPU or WebAssembly) when no Wispr key is set |
 | 39 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatCost.js` | ₹ impact: correction cost vs a rejected heat, from lot prices and the energy model |
 | 45 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/shiftLog.js` | Owner's shift summary: today's heats and rupees saved, one WhatsApp message |
-| 231 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/pages/VoiceHeatSheet.jsx` | Main screen: hold-to-talk, conversation, sample heat |
+| 231 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/pages/VoiceHeatSheet.jsx` | Main screen: hands-free voice heat sheet, live transcript, conversation, sample heat |
 | 191 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/heatFlow.js` | Four spoken turns over the existing model endpoints, with safety rules |
 | 170 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/parseHeatSpeech.js` | Tamil / Tanglish / Hindi / English speech to heat-sheet fields |
 | 229 | `MetalliSense_Frontend_R/MetalliSense_Frontend/src/heatSheet/HeatSheetPanels.jsx` | Step tracker, conversation, gate strip, charge bars, chemistry gauges, plan and tap panels |
@@ -38,8 +38,8 @@
   - `requirements.txt`: Groq, gTTS, Anthropic and Google GenAI removed
   - `check_keys.py`: Wispr only
 - **Frontend:**
-  - `App.jsx`: voice heat sheet added as an extra route; the Dashboard stays the start page
-  - `Sidebar.jsx`: "Voice Heat Sheet" item added (optional focus mode, off by default)
+  - `App.jsx`: the Round 2 Compose build opens on the Voice Heat Sheet.
+  - `Sidebar.jsx`: Round 2 focus mode keeps the Voice Heat Sheet first and the rest under Full app.
   - `useSpeak.js`, `ReadAloud.jsx`: built-in voice
   - Firebase removed
 - **Backend:** `emailService.js`, where email alerts are off unless `EMAIL_ALERTS_ENABLED=true`
@@ -72,5 +72,5 @@
 - **End to end with no keys:** AI, Agent and backend running for real, with the four spoken turns sent as the sample heat in Tamil, Tanglish, Hindi and English. Every run ended with the heat tapped and the report built (3 runs per language). Misheard readings, high silicon and low carbon were also run against the real models: Kural asked again or refused the tap, as the safety rules say.
 - **Agent with no keys:**
   - health is OK
-  - transcribe returns `key_not_set` without any network call
+  - local Whisper is available after the initial model download when enabled
   - "Why?" answers from local models

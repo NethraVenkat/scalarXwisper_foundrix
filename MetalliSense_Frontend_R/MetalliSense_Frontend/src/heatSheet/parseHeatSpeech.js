@@ -36,7 +36,7 @@ const GRADES = [
 ];
 const HEAT = new Set(['heat', 'ஹீட்', 'हीट', 'heet']);
 const TONNE = new Set(['tonne', 'tonnes', 'ton', 'tons', 'டன்', 'टन']);
-const YES = new Set(['aama', 'aamaa', 'ama', 'ஆமா', 'ஆம்', 'ஆமாம்', 'sari', 'சரி', 'haan', 'han', 'हाँ', 'हां', 'yes', 'ok', 'okay', 'tap']);
+const YES = new Set(['aama', 'aamaa', 'ama', 'ஆமா', 'ஆம்', 'ஆமாம்', 'sari', 'சரி', 'haan', 'han', 'हाँ', 'हां', 'yes', 'ok', 'okay']);
 const NO = new Set(['illa', 'illai', 'இல்லை', 'இல்ல', 'nahi', 'nahin', 'नहीं', 'नही', 'no', 'cancel', 'வேண்டாம்', 'वेंडा']);
 const ASK_PHRASES = [['enna', 'add'], ['என்ன', 'ஆட்'], ['என்ன', 'சேர்க்க'], ['kya', 'add'], ['क्या', 'ऐड'], ['क्या', 'डालना'], ['what', 'should', 'i', 'add'], ['what', 'to', 'add'], ['correction'], ['additions'], ['tap', 'pannalama'], ['டேப்', 'பண்ணலாமா']];
 const WHY = new Set(['why', 'yen', 'yaen', 'ஏன்', 'யேன்', 'kyun', 'kyon', 'क्यों']);
@@ -86,12 +86,30 @@ export function collapseNumbers(tokens) {
     if (i < tokens.length && POINT.has(tokens[i])) {
       i++;
       let decimals = '';
-      while (i < tokens.length && wordValue(tokens[i]) != null && String(wordValue(tokens[i])).length === 1 && !isDigitWord(tokens[i] + '.')) {
-        decimals += String(wordValue(tokens[i])); i++;
-        if (isDigitWord(tokens[i - 1]) && tokens[i - 1].length > 1) break;
+      while (i < tokens.length) {
+        const token = tokens[i];
+        const part = wordValue(token);
+        if (part == null || !Number.isInteger(part)) break;
+        if (/^\d+$/.test(token)) {
+          decimals += token;
+          i++;
+          continue;
+        }
+        if (part >= 100) break;
+        i++;
+        const unit = wordValue(tokens[i] ?? '');
+        if (part >= 20 && part % 10 === 0 && unit > 0 && unit < 10 && Number.isInteger(unit)) {
+          decimals += String(part + unit);
+          i++;
+        } else {
+          decimals += String(part);
+        }
       }
-      if (!decimals && i < tokens.length && isDigitWord(tokens[i])) { decimals = tokens[i]; i++; }
-      if (decimals) value = Number(`${Math.trunc(value)}.${decimals}`);
+      if (!decimals) {
+        out.push('incomplete-decimal');
+        continue;
+      }
+      value = Number(`${Math.trunc(value)}.${decimals}`);
     }
     out.push(String(value));
   }
@@ -116,8 +134,16 @@ function combine(words) {
 }
 
 const matchAt = (tokens, i, seq) => seq.every((w, k) => tokens[i + k] === w);
+const fieldStarts = new Set([
+  ...HEAT,
+  ...Object.values(ELEMENTS).flat(),
+  ...Object.values(MATERIALS).flatMap(aliases => aliases.map(alias => alias[0])),
+]);
 const nextNumber = (tokens, from, maxGap = 3) => {
-  for (let j = from; j < Math.min(tokens.length, from + maxGap + 1); j++) if (isDigitWord(tokens[j])) return { value: Number(tokens[j]), at: j };
+  for (let j = from; j < Math.min(tokens.length, from + maxGap + 1); j++) {
+    if (fieldStarts.has(tokens[j]) || tokens[j] === 'incomplete-decimal') break;
+    if (isDigitWord(tokens[j])) return { value: Number(tokens[j]), at: j };
+  }
   return null;
 };
 

@@ -63,7 +63,7 @@ function App() {
                     </ProtectedRoute>
                   }
                 >
-                  <Route index element={<Navigate to="/dashboard" replace />} />
+                  <Route index element={<Navigate to={import.meta.env.VITE_FOCUS_MODE === "true" ? "/voice-heat-sheet" : "/dashboard"} replace />} />
                   <Route path="voice-heat-sheet" element={<VoiceHeatSheet />} />
                   <Route path="dashboard" element={<Dashboard />} />
                   <Route path="anomaly" element={<AnomalyDetection />} />

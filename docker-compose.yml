@@ -1,16 +1,12 @@
-# MetalliSense Kural: one command starts everything.
-#   docker compose up --build
-# Then open http://localhost:5173 in Chrome or Edge (needed for browser speech).
-# No API keys are required to start. The only outside API is Wispr Flow
-# (speech-to-text): put WISPR_API_KEY=... in a .env file next to this file
-# (never commit it). Without a key, speech runs on an open Whisper model inside
-# the agent container (downloaded once, about 0.5 GB, then offline), and the
-# "Play sample heat" button runs the same flow with no microphone at all.
+# MetalliSense Kural: docker compose up --build
+# Open http://localhost:5173. Browser speech works without a secret key.
+# Local Whisper downloads its model once. Wispr is an optional configured provider.
 services:
   ai:
     build: ./MetalliSense_AI_R/MetalliSense_AI
     ports: ["8000:8000"]
   agent:
+    init: true
     build: ./MetalliSense_Agent_R/MetalliSense_Agent
     ports: ["8001:8001"]
     environment:
@@ -29,9 +25,23 @@ services:
       AI_API_URL: http://ai:8000
       AGENT_SERVICE_URL: http://agent:8001
     depends_on: [ai, agent]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
   frontend:
-    build: ./MetalliSense_Frontend_R/MetalliSense_Frontend
+    build:
+      context: ./MetalliSense_Frontend_R/MetalliSense_Frontend
+      args:
+        VITE_FOCUS_MODE: "true"
     ports: ["5173:80"]
-    depends_on: [backend]
+    depends_on:
+      backend:
+        condition: service_healthy
+      agent:
+        condition: service_healthy
+      ai:
+        condition: service_healthy
 volumes:
   speech-models:

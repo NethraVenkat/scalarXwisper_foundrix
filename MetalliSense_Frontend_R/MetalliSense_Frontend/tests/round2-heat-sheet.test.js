@@ -22,6 +22,13 @@ describe('parseHeatSpeech', () => {
     expect(parseHeatSpeech('pig iron 1.2 tonne').charge).toEqual({ PIG_IRON: 1200 });
     expect(parseHeatSpeech('H-1052 status').heatId).toBe('H-1052');
   });
+  it('handles browser-style decimals without borrowing the next field value', () => {
+    expect(parseHeatSpeech('carbon three point forty two silicon 2 point 10 manganese zero point zero 35').composition)
+      .toEqual({ C: 3.42, Si: 2.1, Mn: 0.035 });
+    expect(parseHeatSpeech('carbon is silicon 2.1 manganese point three five').composition)
+      .toEqual({ Si: 2.1, Mn: 0.35 });
+    expect(parseHeatSpeech('carbon three point silicon 2.1').composition).toEqual({ Si: 2.1 });
+  });
   it('reads what Wispr actually writes', () => {
     expect(parseHeatSpeech('heat ten fifty one, SG iron').heatId).toBe('H-1051');
     expect(parseHeatSpeech('C 3.42 Si 2.1 Mn 0.35 P 0.04 S 0.01').composition).toEqual(READING);
@@ -76,6 +83,20 @@ describe('handleTurn: four spoken turns end to end', () => {
     expect(s.step).toBe('done');
     expect(s.plan.lines).toEqual([{ element: 'Si', pct: 0.3, alloy: 'FeSi 75', kg: 4 }]);
     expect(out.speech).toMatch(/approved for tap/);
+  });
+  it('takes browser-style spoken readings through readback and requires an affirmative tap', async () => {
+    const api = fakeApi();
+    let state = (await handleTurn(initialState(), SAMPLE_HEAT.en[0], api, 'en')).state;
+    const reading = await handleTurn(state, 'carbon three point forty two silicon two point one manganese zero point thirty five phosphorus zero point zero four sulphur zero point zero one', api, 'en');
+    expect(reading.state.composition).toEqual(READING);
+    expect(reading.speech).toMatch(/carbon 3\.42/);
+    state = (await handleTurn(reading.state, 'what should I add?', api, 'en')).state;
+    expect(state.step).toBe('confirm');
+    state = (await handleTurn(state, 'check tap status', api, 'en')).state;
+    expect(api.completeHeat).not.toHaveBeenCalled();
+    const report = await handleTurn(state, 'yes, tap it', api, 'en');
+    expect(report.state.step).toBe('done');
+    expect(heatSheetCsv(report.state)).toContain('H-1051');
   });
   it('never starts a HOLD heat by voice', async () => {
     const api = fakeApi('HOLD');
