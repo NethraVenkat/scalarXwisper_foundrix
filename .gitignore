@@ -3,16 +3,16 @@ __pycache__/
 *.pyc
 
 .env
-**/.env
-.env.local
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+!.env.mock
 
 dist/
 node_modules/
 
-.venv/
-
 *.wav
-.venv/
 
 # Gnani noise bench: keep phrases.csv and report.md; exclude audio and transcript cache.
 MetalliSense_Agent_R/MetalliSense_Agent/tools/noise_bench/*.wav
@@ -59,3 +59,13 @@ debug.log
 # python virtual envs
 venv/
 .venv/
+
+# Local assistant configuration and packaged build outputs.
+.claude/
+.codex/
+.agents/
+.cursor/
+CLAUDE.md
+AGENTS.md
+/frontend-dist.zip
+/scalar-io.bundle
